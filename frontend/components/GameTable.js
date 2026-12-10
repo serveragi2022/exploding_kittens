@@ -1,6 +1,6 @@
 "use client";
 import { Avatar } from "./Icons";
-import { Skull, WifiOff, Crown, Dog, Magnet, VolumeX, Volume2, RotateCw, RotateCcw } from "lucide-react";
+import { Eye, Skull, WifiOff, Crown, Dog, Magnet, VolumeX, Volume2, RotateCw, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGameStore } from "../store/useGameStore";
@@ -91,6 +91,10 @@ export default function GameTable() {
   const [sel, setSel] = useState([]);
   const [picker, setPicker] = useState(null);
   const [showLog, setShowLog] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const press = useRef({ t: null, long: false });
+  const holdStart = (type) => { press.current.long = false; clearTimeout(press.current.t); press.current.t = setTimeout(() => { press.current.long = true; setPreview(type); }, 450); };
+  const holdEnd = () => clearTimeout(press.current.t);
   const [leaveAsk, setLeaveAsk] = useState(false);
   const [muted, setMutedState] = useState(isMuted());
   const [peekSeen, setPeekSeen] = useState(0);
@@ -185,7 +189,7 @@ export default function GameTable() {
             </button>
             <div className="text-center text-2xl" title="Direction of play">{game.direction === 1 ? <RotateCw className="mx-auto h-6 w-6" /> : <RotateCcw className="mx-auto h-6 w-6" />}</div>
             <div className="relative">
-              {game.discardTop.length ? <CardFace type={game.discardTop[game.discardTop.length - 1]} size="md" /> : <div className="flex h-[132px] w-[92px] items-center justify-center rounded-2xl border-2 border-dashed border-white/20 text-xs text-white/40">discard</div>}
+              {game.discardTop.length ? <CardFace type={game.discardTop[game.discardTop.length - 1]} size="md" onClick={() => setPreview(game.discardTop[game.discardTop.length - 1])} /> : <div className="flex h-[172px] w-[112px] items-center justify-center rounded-2xl border-2 border-dashed border-white/20 text-xs text-white/40">discard</div>}
               <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2 text-[10px] font-black">{game.discardCount}</span>
             </div>
           </div>
@@ -227,17 +231,29 @@ export default function GameTable() {
           </div>
           <div className="flex items-center gap-2">
             <span className="hidden text-xs font-bold text-white/60 sm:inline">{plan.valid ? "" : plan.hint}</span>
+            {sel.length > 0 && <button className="btn btn-ghost btn-sm" aria-label="View selected card" onClick={() => { const c = hand.find((x) => x.id === sel[sel.length - 1]); if (c) setPreview(c.type); }}><Eye className="h-4 w-4" /> View</button>}
             {sel.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => setSel([])}>Clear</button>}
             <button className={`btn btn-sm ${plan.nope ? "btn-danger" : "btn-primary"} !px-5 text-base`} disabled={!plan.valid} onClick={play}>{plan.valid ? plan.label : "Play"}</button>
           </div>
         </div>
         {!plan.valid && <p className="mb-1 text-xs font-bold text-white/60 sm:hidden">{plan.hint}</p>}
+        <p className="mb-0.5 text-center text-[11px] font-semibold text-white/50">Press and hold a card to read it up close.</p>
         <div className={`no-scrollbar flex snap-x snap-mandatory overflow-x-auto px-2 pb-2 pt-6 ${hand.length > 9 ? "md:[&>*:not(:first-child)]:-ml-10 [&>*:not(:first-child)]:-ml-6" : "gap-2"}`}>
           {sorted.length === 0 && <p className="mx-auto py-8 text-sm font-bold text-white/50">{me?.alive ? "Your hand is empty. Draw a card!" : "You are out – watch the chaos unfold."}</p>}
-          {sorted.map((c) => <div key={c.id} className="snap-center"><CardFace type={c.type} size="md" selected={sel.includes(c.id)} onClick={() => toggle(c)} /></div>)}
+          {sorted.map((c) => (
+            <div key={c.id} className="snap-center select-none" onPointerDown={() => holdStart(c.type)} onPointerUp={holdEnd} onPointerLeave={holdEnd} onPointerCancel={holdEnd} onContextMenu={(e) => e.preventDefault()}>
+              <CardFace type={c.type} size="md" selected={sel.includes(c.id)} onClick={() => { if (press.current.long) { press.current.long = false; return; } toggle(c); }} />
+            </div>
+          ))}
         </div>
       </section>
 
+      {preview && (
+        <Modal title={cardDef(registry, preview).name} onClose={() => setPreview(null)}>
+          <div className="flex justify-center"><CardFace type={preview} size="xl" /></div>
+          <button className="btn btn-primary mt-4 w-full" onClick={() => setPreview(null)}>Close</button>
+        </Modal>
+      )}
       {showLog && (
         <Modal title="Game log" onClose={() => setShowLog(false)}><GameLog lines={game.log} limit={40} /></Modal>
       )}

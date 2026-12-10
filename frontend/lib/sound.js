@@ -28,6 +28,7 @@ function noise(dur, vol = 0.15) {
 }
 export const sfx = {
   click: () => tone(520, 0.06, "triangle", 0.05),
+  shuffle: () => { for (let i = 0; i < 8; i++) tone(900 + (i % 2) * 200, 0.03, "square", 0.025, i * 0.06); },
   play: () => { tone(440, 0.09, "triangle"); tone(660, 0.1, "triangle", 0.06, 0.07); },
   draw: () => tone(300, 0.1, "sine", 0.06, 0, 500),
   turn: () => { tone(660, 0.12, "sine", 0.06); tone(880, 0.16, "sine", 0.06, 0.1); },

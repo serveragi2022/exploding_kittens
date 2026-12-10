@@ -1,7 +1,7 @@
 'use strict';
 const { AppError, Bucket, WindowLimiter, clientIp, normalizeCode } = require('../utils/security');
 
-const GAME_EVENTS = ['play_card', 'draw_card', 'use_defuse', 'insert_explosion', 'choose_target', 'choose_card', 'nope_action'];
+const GAME_EVENTS = ['play_card', 'draw_card', 'use_defuse', 'insert_explosion', 'choose_target', 'choose_card', 'nope_action', 'arrange_hand'];
 
 /**
  * Registers all Socket.IO events.

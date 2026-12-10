@@ -13,7 +13,7 @@ const {
 
 const { Room } = require('../models/room');
 
-const ACTION_TYPES = new Set(['play_card', 'draw_card', 'use_defuse', 'insert_explosion', 'choose_target', 'choose_card', 'nope_action']);
+const ACTION_TYPES = new Set(['play_card', 'draw_card', 'use_defuse', 'insert_explosion', 'choose_target', 'choose_card', 'nope_action', 'arrange_hand']);
 
 class RoomManager {
   constructor({ repo, config, now = () => Date.now() }) {
@@ -479,7 +479,7 @@ class RoomManager {
     if (!room.game || room.game.status !== 'active') throw new AppError('NO_GAME', 'There is no active game.');
     if (!raw || !ACTION_TYPES.has(raw.type)) throw new AppError('BAD_ACTION', 'Unknown action.');
     const action = { type: raw.type };
-    if (Array.isArray(raw.cardIds)) action.cardIds = raw.cardIds.slice(0, 6).map((x) => String(x).slice(0, 24));
+    if (Array.isArray(raw.cardIds)) action.cardIds = raw.cardIds.slice(0, raw.type === 'arrange_hand' ? 80 : 6).map((x) => String(x).slice(0, 24));
     for (const k of ['cardId', 'targetId', 'named', 'asCard', 'mode', 'choice']) if (typeof raw[k] === 'string') action[k] = raw[k].slice(0, 40);
     if (raw.position !== undefined) action.position = Number(raw.position);
     // action id de-duplication

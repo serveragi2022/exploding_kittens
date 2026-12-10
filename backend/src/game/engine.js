@@ -568,7 +568,7 @@ function startPick(s, o) {
 }
 function finishPick(s, o) {
   if (o.dest === 'deck_shuffle') {
-    if (o.collected && o.collected.length) { s.deck.push(...o.collected); shuffleDeck(s); }
+    if (o.collected && o.collected.length) { s.deck.push(...o.collected); shuffleDeck(s); emit(s, 'deck_shuffled', {}); }
     log(s, 'The draw pile was shuffled.', 'system');
   }
   if (o.dest === 'deck_top') touchDeck(s);
@@ -598,7 +598,7 @@ function execFx(s, fx) {
       log(s, 'Play order reversed!', 'play');
       s.pendingEnd = { mode: 'one' };
       break;
-    case 'shuffle': shuffleDeck(s); log(s, 'The draw pile was shuffled.'); break;
+    case 'shuffle': shuffleDeck(s); emit(s, 'deck_shuffled', {}); log(s, 'The draw pile was shuffled.'); break;
     case 'see': setPeek(s, actor.id, 'see', s.deck.slice(0, fx.n)); break;
     case 'alter': case 'share': {
       const n = Math.min(fx.n, s.deck.length);
@@ -634,6 +634,10 @@ function execFx(s, fx) {
         const i = t.hand.findIndex((x) => x.type === fx.named);
         if (i < 0) { log(s, `${t.name} does not have ${cname(fx.named)}. The combo fizzles.`, 'steal'); break; }
         [c] = t.hand.splice(i, 1);
+      } else if (fx.kind === 'pair' && !t.crown.length) {
+        // Blind steal: the thief picks a face-down card from the target's hand, in the target's order.
+        s.interrupts.push({ type: 'blind_pick', playerId: actor.id, targetId: t.id, actorId: actor.id });
+        break;
       } else c = takeFrom(s, t);
       log(s, `${actor.name} stole ${fx.kind === 'triple' ? cname(c.type) : 'a random card'} from ${t.name}.`, 'steal');
       emit(s, 'card_stolen', { from: t.id, to: actor.id });
@@ -812,6 +816,17 @@ function doChooseTarget(s, pid, a) {
   return { ok: true };
 }
 
+/** Reorder your own hand (matters for blind steals). */
+function doArrange(s, pid, a) {
+  const p = s.players[pid];
+  const ids = Array.isArray(a.cardIds) ? a.cardIds.map(String) : [];
+  if (ids.length !== p.hand.length || new Set(ids).size !== ids.length) bad('Send every card in your hand once.');
+  const byId = new Map(p.hand.map((c) => [c.id, c]));
+  if (!ids.every((id) => byId.has(id))) bad('That is not your hand.');
+  p.hand = ids.map((id) => byId.get(id));
+  return { ok: true };
+}
+
 function doChooseCard(s, pid, a) {
   const pr = s.prompt;
   if (!pr || pr.playerId !== pid) bad('There is nothing to choose right now.');
@@ -835,6 +850,20 @@ function doChooseCard(s, pid, a) {
           log(s, `${nm(s, nx)} is shown the top cards.`, 'reveal');
         }
       }
+      return { ok: true };
+    }
+    case 'blind_pick': {
+      const t = s.players[pr.targetId];
+      s.prompt = null;
+      if (!t || !t.alive || !t.hand.length) { log(s, 'There was nothing left to steal.', 'steal'); return { ok: true }; }
+      const idx = Number(a.position);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= t.hand.length) { s.prompt = pr; bad('Pick one of their cards.'); }
+      const [c] = t.hand.splice(idx, 1);
+      log(s, `${p.name} picked a face-down card from ${t.name}.`, 'steal');
+      emit(s, 'card_stolen', { from: t.id, to: p.id, index: idx });
+      emit(s, 'card_drawn', { playerId: p.id, card: { id: c.id, type: c.type }, stolenFrom: t.id }, p.id);
+      emit(s, 'card_lost', { card: { id: c.id, type: c.type }, to: p.id }, t.id);
+      giveCard(s, t.id, p.id, c);
       return { ok: true };
     }
     case 'pick': {
@@ -916,6 +945,7 @@ function act(s, pid, action, now) {
       case 'insert_explosion': res = doInsert(s, pid, action); break;
       case 'choose_target': res = doChooseTarget(s, pid, action); break;
       case 'choose_card': res = doChooseCard(s, pid, action); break;
+      case 'arrange_hand': res = doArrange(s, pid, action); break;
       default: return { ok: false, error: 'Unknown action.' };
     }
     advance(s);
@@ -985,6 +1015,7 @@ function autoPrompt(s) {
     }
     case 'insert': return act(s, pid, { type: 'insert_explosion', position: randInt(s.deck.length + 1) });
     case 'reorder': return act(s, pid, { type: 'choose_card', cardIds: s.deck.slice(0, Math.min(pr.n, s.deck.length)).map((c) => c.id) });
+    case 'blind_pick': return act(s, pid, { type: 'choose_card', position: randInt(Math.max(1, s.players[pr.targetId].hand.length)) });
     case 'pick': {
       const cand = eligiblePick(s, pid, pr.dest);
       return act(s, pid, { type: 'choose_card', cardIds: [cand[randInt(cand.length)].id] });
@@ -1050,6 +1081,7 @@ function promptLabel(s, pr) {
     case 'raising_heck': return `${n} is deciding about the bottom card…`;
     case 'armageddon_choice': return `${n} must keep or swap the mystery card!`;
     case 'revive': return `${n} chooses who to bring back…`;
+    case 'blind_pick': return `${n} is picking a face-down card from ${nm(s, pr.targetId)}…`;
     case 'discard_pick': return `${n} is digging through the discard pile…`;
     default: return '';
   }
@@ -1069,6 +1101,7 @@ function promptView(s, pr, viewerId) {
     case 'raising_heck': base.card = { type: pr.card.type, faceUp: !!pr.card.faceUp }; break;
     case 'armageddon_choice': base.actorId = pr.actorId; break;
     case 'revive': base.options = pr.options; break;
+    case 'blind_pick': base.targetId = pr.targetId; base.count = s.players[pr.targetId].hand.length; break;
     case 'discard_pick': base.candidates = s.discard.filter((c) => !['exploding_kitten', 'streaking_kitten'].includes(c.type)).map((c) => ({ id: c.id, type: c.type })); break;
     default: break;
   }

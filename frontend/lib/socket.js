@@ -133,6 +133,12 @@ function wire(s) {
     const as = d.asCard ? ` as ${cardName(d.asCard)}` : "";
     st().addFx("played", { who: p?.name || "Someone", text: `${names}${as}`, card: d.asCard || d.cards?.[0] }, 1800);
   });
+  s.on("deck_shuffled", () => { st().addFx("shuffle", {}, 1400); sfx.shuffle?.(); });
+  s.on("card_lost", (d) => {
+    const g = st().game; const who = g?.players?.find((p) => p.id === d.to)?.name || "Someone";
+    const name = st().registry?.cards?.[d.card?.type]?.name || "a card";
+    st().toast(`${who} picked your ${name}!`, "bad");
+  });
   s.on("action_noped", () => { st().addFx("noped", {}, 1500); sfx.nope(); });
   s.on("card_drawn", (d) => {
     if (d.card) { st().setDrawn({ type: d.card.type, at: Date.now(), stolen: !!d.stolenFrom }); sfx.draw(); setTimeout(() => { const x = st().drawn; if (x && Date.now() - x.at > 2000) st().setDrawn(null); }, 2300); }

@@ -7,13 +7,14 @@ import { PawPrint } from "lucide-react";
 const SIZES = {
   xs: "w-10 h-14 text-[8px]",
   sm: "w-[68px] h-24 text-[9px]",
+  ms: "w-[86px] h-[128px] text-[8.5px]",
   md: "w-[112px] h-[172px] text-[10px]",
   lg: "w-[150px] h-[224px] text-[11px]",
   xl: "w-[240px] h-[360px] text-[15px]",
 };
-const DESC = { md: true, lg: true, xl: true };
-const ICON = { xs: "h-5 w-5", sm: "h-8 w-8", md: "h-11 w-11", lg: "h-16 w-16", xl: "h-24 w-24" };
-const CORNER = { xs: "hidden", sm: "hidden", md: "hidden", lg: "hidden", xl: "hidden" };
+const DESC = { ms: true, md: true, lg: true, xl: true };
+const ICON = { ms: "h-9 w-9", xs: "h-5 w-5", sm: "h-8 w-8", md: "h-11 w-11", lg: "h-16 w-16", xl: "h-24 w-24" };
+const CORNER = { ms: "hidden", xs: "hidden", sm: "hidden", md: "hidden", lg: "hidden", xl: "hidden" };
 
 export function cardDef(registry, type) {
   return (registry && registry.cards && registry.cards[type]) || { id: type, name: type, color: "#555", desc: "", kind: "action" };
@@ -34,7 +35,7 @@ export default function CardFace({ type, size = "md", selected = false, dim = fa
         <div className="card-band"><span className={`card-title ${size === "xs" ? "one" : "two"}`}>{d.name}</span></div>
         <div className="card-art">{art ? <img src={art.src} alt="" draggable={false} /> : <CardIcon type={type} className={ICON[size]} />}</div>
         {(size === "lg" || size === "xl") && art && <span className="card-flavor">{art.flavor}</span>}
-        {DESC[size] && d.desc && <span className={`card-desc ${size === "md" ? "clamp" : ""}`}>{d.desc}</span>}
+        {DESC[size] && d.desc && <span className={`card-desc ${size === "md" || size === "ms" ? "clamp" : ""} ${size === "ms" ? "tiny" : ""}`}>{d.desc}</span>}
         <div className="card-foot"><span className="card-kind">{KIND[d.kind] || "CARD"}</span>{art && DESC[size] && <span className="card-exp">{art.expansion}</span>}</div>
         <CardIcon type={type} className={`card-corner left-1 top-1 ${CORNER[size]}`} />
         <CardIcon type={type} className={`card-corner bottom-1 right-1 rotate-180 ${CORNER[size]}`} />

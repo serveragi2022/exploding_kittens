@@ -2,7 +2,7 @@
 import { Avatar } from "./Icons";
 import { useState } from "react";
 import { Modal } from "./ui";
-import CardFace from "./CardFace";
+import CardFace, { CardBack } from "./CardFace";
 import { gameAction } from "../lib/socket";
 import { useCountdown } from "../hooks/useCountdown";
 
@@ -109,6 +109,27 @@ function Pick({ pr, hand }) {
   );
 }
 
+function BlindPick({ pr, game }) {
+  const [sel, setSel] = useState(null);
+  const target = game.players.find((p) => p.id === pr.targetId);
+  const n = pr.count;
+  return (
+    <Modal title={`Steal from ${target?.name || "them"}`} z={75}>
+      <p className="mb-2 text-sm text-white/75">Their cards are face down, in the order they arranged them. Pick one.</p>
+      <div className="flex flex-wrap justify-center gap-1.5 py-2">
+        {Array.from({ length: n }, (_, i) => (
+          <button key={i} type="button" onClick={() => setSel(i)} aria-label={`Card ${i + 1}`}
+            className={`rounded-xl transition ${sel === i ? "-translate-y-3 ring-4 ring-sun" : "hover:-translate-y-1"}`}>
+            <CardBack size="sm" label={`${i + 1}`} />
+          </button>
+        ))}
+      </div>
+      <div className="my-2 text-center"><Timer at={pr.expiresAt} /></div>
+      <button className="btn btn-primary w-full" disabled={sel === null} onClick={() => gameAction("choose_card", { position: sel })}>Take this card</button>
+    </Modal>
+  );
+}
+
 function Heck({ pr }) {
   return (
     <Modal title="Raising Heck" z={75}>
@@ -167,6 +188,7 @@ export default function PromptModal({ game }) {
     case "armageddon_choice": return <Armageddon key={pr.id} pr={pr} game={game} />;
     case "revive": return <Revive key={pr.id} pr={pr} game={game} />;
     case "discard_pick": return <DiscardPick key={pr.id} pr={pr} />;
+    case "blind_pick": return <BlindPick key={pr.id} pr={pr} game={game} />;
     default: return null;
   }
 }

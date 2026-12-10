@@ -116,6 +116,7 @@ select.input option { color: #111; }
 .card-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 4px; margin-bottom: 3px; }
 .card-exp { font-size: .6em; font-weight: 700; color: #8a8174; white-space: nowrap; }
 .card-desc { flex: none; padding: 0 5px; font-size: .85em; font-weight: 700; line-height: 1.15; color: #2b2620; }
+.card-desc.clamp.tiny { font-size: 7px; -webkit-line-clamp: 3; }
 .card-desc.clamp { font-size: 8.5px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .card-kind { margin: 0 auto; padding: 0 6px; border-radius: 3px; font-size: .7em; font-weight: 800; letter-spacing: .08em;
   color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 50%, transparent); }
@@ -137,3 +138,9 @@ select.input option { color: #111; }
 @media (prefers-reduced-motion: reduce) {
   .anim-float, .anim-wag, .anim-spark, .anim-turn, .anim-blink { animation: none; }
 }
+
+/* deck riffle shuffle */
+@keyframes riffle-l { 0%,100% { transform: none; } 30% { transform: translateX(-70%) rotate(-14deg); } 60% { transform: translateX(-20%) rotate(-4deg); } }
+@keyframes riffle-r { 0%,100% { transform: none; } 30% { transform: translateX(70%) rotate(14deg); } 60% { transform: translateX(20%) rotate(4deg); } }
+.anim-riffle-l { animation: riffle-l .45s ease-in-out 3; }
+.anim-riffle-r { animation: riffle-r .45s ease-in-out 3; }

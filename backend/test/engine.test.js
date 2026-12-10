@@ -153,8 +153,14 @@ test('Pair, Feral wildcard pair, three-of-a-kind and five-different combos', () 
   hand(s, 'p0', ['tacocat', 'tacocat', 'feral_cat', 'tacocat', 'beard_cat', 'cattermelon', 'skip', 'attack', 'favor']);
   hand(s, 'p1', ['shuffle', 'shuffle', 'defuse']);
   ok(play(s, 'p0', ['tacocat', 'tacocat'], { targetId: 'p1' }));
+  assert.equal(s.prompt.type, 'blind_pick'); assert.equal(pv(s).count, 3);
+  assert.equal(act(s, 'p0', { type: 'choose_card', position: 7 }).ok, false);
+  const third = s.players.p1.hand[2].id;
+  ok(act(s, 'p0', { type: 'choose_card', position: 2 }));
+  assert.ok(s.players.p0.hand.some((c) => c.id === third));
   assert.equal(s.players.p1.hand.length, 2); assert.equal(s.players.p0.hand.length, 8);
   ok(play(s, 'p0', ['feral_cat', 'tacocat'], { targetId: 'p1' }));
+  ok(act(s, 'p0', { type: 'choose_card', position: 0 }));
   assert.equal(s.players.p1.hand.length, 1);
   assert.equal(play(s, 'p0', ['beard_cat', 'skip'], { targetId: 'p1' }).ok, false);
   // three of a kind: name a card
@@ -348,9 +354,8 @@ test('Streaking: kitten stolen from hand explodes the thief', () => {
   s.players.p1.hand = s.players.p1.hand.filter((c) => c.type !== 'streaking_kitten' || true);
   // p1 holds only the kitten + streaking; steal until the kitten moves
   s.players.p1.hand = [testing.mk(s, 'exploding_kitten'), testing.mk(s, 'streaking_kitten')];
-  engine.setRng(() => 0); // deterministic: first card
   ok(play(s, 'p0', ['tacocat', 'tacocat'], { targetId: 'p1' }));
-  engine.setRng(null);
+  ok(act(s, 'p0', { type: 'choose_card', position: 0 })); // blind pick: first card
   assert.equal(s.prompt.playerId, 'p0'); assert.equal(s.prompt.source, 'stolen');
   assert.equal(pv(s).options.hold, false);
   ok(act(s, 'p0', { type: 'use_defuse' }));
@@ -557,4 +562,13 @@ test('15 player game plays through to a single winner', () => {
   assert.ok(s.winnerId);
   assert.equal(testing.aliveIds(s).length, 1);
   assert.equal(s.summary.eliminationOrder.length, 14);
+});
+
+test('arrange_hand reorders your own hand and validates ids', () => {
+  const s = noNopes(newGame(3));
+  hand(s, 'p1', ['skip', 'attack', 'favor']);
+  const ids = s.players.p1.hand.map((c) => c.id);
+  ok(act(s, 'p1', { type: 'arrange_hand', cardIds: [ids[2], ids[0], ids[1]] }));
+  assert.deepEqual(types(s, 'p1'), ['favor', 'skip', 'attack']);
+  assert.equal(act(s, 'p1', { type: 'arrange_hand', cardIds: [ids[0]] }).ok, false);
 });

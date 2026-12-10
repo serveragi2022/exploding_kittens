@@ -106,8 +106,13 @@ select.input option { color: #111; }
 .card-band { background: var(--c); color: #fff; padding: 2px 0; text-shadow: 0 1px 0 rgba(0,0,0,.35); display: flex; justify-content: center; }
 .card-art { flex: 1; margin: 0 4px; border-radius: 5px; display: grid; place-items: center; color: var(--c);
   background: color-mix(in srgb, var(--c) 14%, #fff); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 35%, transparent); }
+.card-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card-art { overflow: hidden; }
+.card-flavor { padding: 0 5px; font-size: 9.5px; font-style: italic; line-height: 1.2; color: #6b6358; }
+.card-foot { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 4px; margin-bottom: 3px; }
+.card-exp { font-size: .6em; font-weight: 700; color: #8a8174; white-space: nowrap; }
 .card-desc { padding: 0 5px; font-size: 10px; font-weight: 600; line-height: 1.2; color: #3b352d; }
-.card-kind { align-self: center; margin-bottom: 3px; padding: 0 6px; border-radius: 3px; font-size: .7em; font-weight: 800; letter-spacing: .08em;
+.card-kind { margin: 0 auto; padding: 0 6px; border-radius: 3px; font-size: .7em; font-weight: 800; letter-spacing: .08em;
   color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 50%, transparent); }
 .card-corner { position: absolute; color: var(--c); opacity: .8; }
 .card.selected { transform: translateY(-18px) scale(1.06); box-shadow: 0 0 0 3px #ffd23f, 0 14px 24px rgba(0, 0, 0, .55); z-index: 5; }

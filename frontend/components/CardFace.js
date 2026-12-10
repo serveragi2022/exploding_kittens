@@ -1,6 +1,7 @@
 "use client";
 import { useGameStore } from "../store/useGameStore";
 import { CardIcon } from "./Icons";
+import { CARD_ART } from "../lib/cardArt";
 import { PawPrint } from "lucide-react";
 
 const SIZES = {
@@ -21,6 +22,7 @@ const KIND = { kitten: "BOOM", defuse: "SAVE", protect: "SAVE", passive: "HOLD",
 export default function CardFace({ type, size = "md", selected = false, dim = false, onClick, faceUp, badge, className = "", style }) {
   const registry = useGameStore((s) => s.registry);
   const d = cardDef(registry, type);
+  const art = CARD_ART[type];
   const Tag = onClick ? "button" : "div";
   return (
     <Tag type={onClick ? "button" : undefined} onClick={onClick} title={`${d.name}: ${d.desc}`} aria-label={d.name} aria-pressed={onClick ? selected : undefined}
@@ -28,9 +30,10 @@ export default function CardFace({ type, size = "md", selected = false, dim = fa
       style={{ "--c": d.color, ...style }}>
       <div className="card-inner">
         <div className="card-band"><span className="truncate px-1 font-black leading-tight">{d.name}</span></div>
-        <div className="card-art"><CardIcon type={type} className={ICON[size]} /></div>
+        <div className="card-art">{art ? <img src={art.src} alt="" draggable={false} /> : <CardIcon type={type} className={ICON[size]} />}</div>
+        {size === "lg" && art && <span className="card-flavor">{art.flavor}</span>}
         {size === "lg" && <span className="card-desc">{d.desc}</span>}
-        <span className="card-kind">{KIND[d.kind] || "CARD"}</span>
+        <div className="card-foot"><span className="card-kind">{KIND[d.kind] || "CARD"}</span>{art && size !== "xs" && size !== "sm" && <span className="card-exp">{art.expansion}</span>}</div>
         <CardIcon type={type} className={`card-corner left-1 top-1 ${CORNER[size]}`} />
         <CardIcon type={type} className={`card-corner bottom-1 right-1 rotate-180 ${CORNER[size]}`} />
       </div>

@@ -1,0 +1,43 @@
+# Render Blueprint – two FREE web services + a FREE PostgreSQL instance.
+# Dashboard: New + > Blueprint > pick this repo. Then fill the two `sync: false` variables (see README).
+services:
+  - type: web
+    name: ek-backend
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ek-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        sync: false # e.g. https://ek-frontend.onrender.com (no trailing slash)
+
+  - type: web
+    name: ek-frontend
+    runtime: node
+    plan: free
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_BACKEND_URL
+        sync: false # e.g. https://ek-backend.onrender.com (no trailing slash) – inlined at BUILD time
+
+databases:
+  - name: ek-db
+    plan: free
+    databaseName: exploding_kittens
+    user: ek

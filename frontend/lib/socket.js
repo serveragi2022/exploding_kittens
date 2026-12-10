@@ -133,6 +133,7 @@ function wire(s) {
     const as = d.asCard ? ` as ${cardName(d.asCard)}` : "";
     st().addFx("played", { who: p?.name || "Someone", text: `${names}${as}`, card: d.asCard || d.cards?.[0] }, 1800);
   });
+  s.on("emote", (d) => { if (d && d.playerId && d.emote) st().showEmote(d.playerId, d.emote); });
   s.on("deck_shuffled", () => { st().addFx("shuffle", {}, 1400); sfx.shuffle?.(); });
   s.on("card_lost", (d) => {
     const g = st().game; const who = g?.players?.find((p) => p.id === d.to)?.name || "Someone";

@@ -13,6 +13,7 @@ export const useGameStore = create((set, get) => ({
   skew: 0, // serverNow - Date.now()
   toasts: [],
   fx: [],
+  emotes: {},
   notice: null, // private reveal / peek notice
   drawn: null, // last card drawn by me (for flip animation)
   kicked: false,
@@ -33,6 +34,11 @@ export const useGameStore = create((set, get) => ({
     const id = toastId++;
     set((s) => ({ toasts: [...s.toasts.slice(-4), { id, text, kind }] }));
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === "error" ? 5000 : 3200);
+  },
+  showEmote: (pid, text) => {
+    const at = Date.now();
+    set((s) => ({ emotes: { ...s.emotes, [pid]: { text, at } } }));
+    setTimeout(() => set((s) => (s.emotes[pid]?.at === at ? { emotes: { ...s.emotes, [pid]: null } } : {})), 2600);
   },
   addFx: (type, data = {}, ms = 2200) => {
     const id = fxId++;

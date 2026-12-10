@@ -10,7 +10,7 @@ import { gameAction } from "../lib/socket";
  * The player's hand. Order comes from the server (it matters: thieves pick by position),
  * cards can be dragged to a new spot, and the row squeezes cards together so it always fits without scrolling.
  */
-export default function Hand({ hand, sel, onToggle, onPreview, size = "md" }) {
+export default function Hand({ hand, sel, onToggle, onPreview, size = "md", fan = false }) {
   const [order, setOrder] = useState(() => hand.map((c) => c.id));
   const byId = new Map(hand.map((c) => [c.id, c]));
   // keep local order in sync with server (new cards appended, lost cards removed)
@@ -55,11 +55,12 @@ export default function Hand({ hand, sel, onToggle, onPreview, size = "md" }) {
   const ids = order.filter((id) => byId.has(id));
 
   return (
-    <div ref={rowRef} className="flex justify-center px-2 pb-1 pt-5">
+    <div ref={rowRef} className={`flex justify-center px-2 ${fan ? "fan items-end" : "pb-1 pt-5"}`}>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={() => { dragged.current = true; holdEnd(); }} onDragEnd={onDragEnd} onDragCancel={() => { dragged.current = false; }}>
         <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
           {ids.map((id, i) => (
             <SortableCard key={id} id={id} style={{ marginLeft: i ? overlap : 0 }}
+              fanStyle={fan ? fanAt(i, ids.length) : undefined}
               onPointerDown={() => holdStart(byId.get(id).type)} onPointerUp={holdEnd} onPointerLeave={holdEnd}>
               <CardFace type={byId.get(id).type} size={size} selected={sel.includes(id)}
                 onClick={() => { if (dragged.current) return; if (press.current.long) { press.current.long = false; return; } onToggle(byId.get(id)); }} />
@@ -78,7 +79,7 @@ export function mixHand(hand) {
   gameAction("arrange_hand", { cardIds: ids });
 }
 
-function SortableCard({ id, style, children, onPointerDown, onPointerUp, onPointerLeave }) {
+function SortableCard({ id, style, fanStyle, children, onPointerDown, onPointerUp, onPointerLeave }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   return (
     <div ref={setNodeRef} {...attributes} {...listeners}
@@ -86,7 +87,14 @@ function SortableCard({ id, style, children, onPointerDown, onPointerUp, onPoint
       onPointerUp={onPointerUp} onPointerLeave={onPointerLeave} onContextMenu={(e) => e.preventDefault()}
       className="shrink-0 select-none touch-none"
       style={{ ...style, transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 30 : undefined, opacity: isDragging ? 0.9 : 1 }}>
-      {children}
+      <div className="fan-slot" style={fanStyle}>{children}</div>
     </div>
   );
+}
+
+function fanAt(i, n) {
+  if (n < 2) return undefined;
+  const t = i / (n - 1) - 0.5; // -0.5 … 0.5
+  const spread = Math.min(26, 4 * n);
+  return { transform: `rotate(${t * spread}deg) translateY(${Math.abs(t) * Math.abs(t) * 60}px)` };
 }

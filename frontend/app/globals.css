@@ -144,3 +144,23 @@ select.input option { color: #111; }
 @keyframes riffle-r { 0%,100% { transform: none; } 30% { transform: translateX(70%) rotate(14deg); } 60% { transform: translateX(20%) rotate(4deg); } }
 .anim-riffle-l { animation: riffle-l .45s ease-in-out 3; }
 .anim-riffle-r { animation: riffle-r .45s ease-in-out 3; }
+
+/* ---------- kitchen table scene ---------- */
+.kitchen-bg { background:
+  repeating-linear-gradient(90deg, rgba(0,0,0,.18) 0 3px, transparent 3px 140px),
+  repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 40px, rgba(0,0,0,.04) 40px 70px, transparent 70px 140px),
+  linear-gradient(#8a5a33, #6e4424); }
+.tablecloth { background:
+  linear-gradient(90deg, rgba(214,64,64,.55) 50%, transparent 0) 0 0 / 56px 56px,
+  linear-gradient(rgba(214,64,64,.55) 50%, transparent 0) 0 0 / 56px 56px, #f3eadb;
+  border: 6px solid #e9dcc4; box-shadow: 0 18px 40px rgba(0,0,0,.45), inset 0 0 0 3px rgba(0,0,0,.08); }
+.turn-note { background: #ffe27a; box-shadow: 3px 6px 0 rgba(0,0,0,.25); border-radius: 3px; }
+.wood-sign { background: linear-gradient(#8b5a2b, #6b4220); color: #ffe7b8; border: 3px solid #3d250f; border-radius: 8px;
+  padding: 4px 12px; font-weight: 900; letter-spacing: .04em; box-shadow: 0 3px 0 #3d250f; text-shadow: 0 1px 0 #000; }
+.name-tag { background: #2a1a0e; color: #fff; border-radius: 999px; padding: 1px 8px; font-weight: 900; white-space: nowrap; box-shadow: 0 2px 0 rgba(0,0,0,.3); }
+.emote-bubble { background: #fff; color: #2a1a0e; border: 3px solid #2a1a0e; border-radius: 14px; padding: 2px 10px; font-weight: 900; white-space: nowrap; }
+/* fanned hand */
+.fan-slot { transition: transform .2s ease; transform-origin: 50% 120%; }
+.fan-slot:hover { z-index: 25; }
+.fan .card.selected { transform: translateY(-34%) scale(1.05); }
+@media (hover: hover) { .fan .fan-slot:hover .card:not(.selected) { transform: translateY(-14%); } }

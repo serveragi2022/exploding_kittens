@@ -79,6 +79,18 @@ function registerSockets(io, manager) {
     on('start_game', async (d, room) => { await manager.startGame(room, socket.data.playerId); });
     on('return_to_lobby', async (d, room) => { await manager.returnToLobby(room, socket.data.playerId); });
 
+    const EMOTES = new Set(['Nice!', 'Nooo!', 'Hehe', 'Oops', 'Hurry up!', 'GG']);
+    let lastEmote = 0;
+    on('emote', async (d, room) => {
+      const text = String((d && d.emote) || '');
+      if (!EMOTES.has(text)) return { ok: false };
+      const now = Date.now();
+      if (now - lastEmote < 1500) return { ok: false };
+      lastEmote = now;
+      manager.emitRoom(room, 'emote', { playerId: socket.data.playerId, emote: text });
+      return { ok: true };
+    });
+
     for (const ev of GAME_EVENTS) {
       on(ev, (d, room) => manager.gameAction(room, socket.data.playerId, { ...d, type: ev }));
     }

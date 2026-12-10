@@ -1118,6 +1118,7 @@ function viewFor(s, viewerId) {
     order: s.order, direction: s.direction, cardTypes: s.cardTypes,
     players: s.order.map((id) => publicPlayer(s, s.players[id])),
     deckCount: s.deck.length,
+    kittensLeft: s.deck.filter((c) => c.type === 'exploding_kitten' || c.type === 'imploding_kitten').length,
     topFaceUp: !!(top && top.faceUp),
     discardCount: s.discard.length,
     discardTop: s.discard.slice(-6).map((c) => c.type),

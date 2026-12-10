@@ -9,6 +9,7 @@ import PromptModal from "./Prompts";
 import { DrawnCard, FxLayer, GameLog, NoticeModal, Toasts } from "./Overlays";
 import { Modal } from "./ui";
 import Hand, { mixHand } from "./Hand";
+import { KitchenTable, ChanceMeter, TurnNote } from "./TableDecor";
 import { gameAction, leaveRoom, request } from "../lib/socket";
 import { setMuted, isMuted, sfx } from "../lib/sound";
 import { useCountdown, useProgress } from "../hooks/useCountdown";
@@ -50,6 +51,73 @@ function planPlay(sel, hand, registry, game, myTurn) {
 }
 
 // ----------------------------------------------------------------------------- seats
+function arcPositions(n) {
+  return Array.from({ length: n }, (_, i) => {
+    const t = n === 1 ? 0.5 : i / (n - 1);
+    const span = Math.min(72, 20 * n);
+    const x = 50 + (t - 0.5) * span;
+    const y = 6 + 14 * Math.pow(Math.abs(t - 0.5) * 2, 2);
+    return { left: `${x}%`, top: `${y}%` };
+  });
+}
+
+const EMOTES = ["Nice!", "Nooo!", "Hehe", "Oops", "Hurry up!", "GG"];
+
+function EmoteBubble({ pid, className = "" }) {
+  const e = useGameStore((s) => s.emotes[pid]);
+  if (!e) return null;
+  return <span key={e.at} className={`emote-bubble anim-pop absolute z-40 text-xs ${className}`}>{e.text}</span>;
+}
+
+function Opponent({ p, game, style, small, targetable, onPick }) {
+  const isTurn = game.status === "active" && game.turn?.playerId === p.id;
+  const size = small ? "h-11 w-11" : "h-16 w-16";
+  return (
+    <button type="button" disabled={!targetable} onClick={() => targetable && onPick(p.id)} style={style}
+      className={`absolute z-10 flex -translate-x-1/2 flex-col items-center ${!p.alive ? "opacity-60 grayscale" : ""}`}>
+      <span className={`name-tag mb-0.5 max-w-28 truncate ${small ? "text-[10px]" : "text-xs"} ${isTurn ? "!bg-sun !text-black" : ""}`}>{p.name}</span>
+      <span className={`relative grid ${size} place-items-center rounded-full border-4 bg-[#fdf6e3] ${isTurn ? "anim-turn border-sun" : targetable ? "anim-turn border-bubble" : "border-[#2a1a0e]"}`}>
+        <Avatar id={p.avatar} className={small ? "h-7 w-7 text-[#2a1a0e]" : "h-10 w-10 text-[#2a1a0e]"} />
+        {!p.alive && <Skull className="absolute -right-1 -top-1 h-5 w-5 rounded-full bg-black/70 p-0.5 text-red-300" />}
+        {p.status === "disconnected" && p.alive && <WifiOff className="absolute -right-1 -top-1 h-5 w-5 rounded-full bg-black/70 p-0.5 text-white" />}
+        <span className="absolute -bottom-1 -left-3 flex items-center gap-0.5 rounded-md border-2 border-[#2a1a0e] bg-[#e5483b] px-1 text-[11px] font-black">{p.handCount}<span className="inline-block h-3 w-2 rounded-[2px] border border-white/80" /></span>
+        <span className="absolute -bottom-1 -right-3 flex gap-0.5">
+          {p.crown > 0 && <Crown className="h-4 w-4 rounded bg-black/70 p-0.5" />}
+          {p.barking && <Dog className="h-4 w-4 rounded bg-black/70 p-0.5" />}
+          {p.takenBy && <Magnet className="h-4 w-4 rounded bg-black/70 p-0.5" />}
+        </span>
+      </span>
+      {isTurn && game.turn.remaining > 1 && <span className="mt-0.5 rounded-full bg-bubble px-1.5 text-[10px] font-black">×{game.turn.remaining}</span>}
+      <EmoteBubble pid={p.id} className="left-full top-4 ml-1" />
+    </button>
+  );
+}
+
+function MySeat({ me, handCount, small }) {
+  const [open, setOpen] = useState(false);
+  if (!me) return null;
+  return (
+    <div className="absolute bottom-2 left-2 z-40 flex items-end gap-1">
+      <div className="relative flex flex-col items-center">
+        <span className={`name-tag mb-0.5 ${small ? "text-[10px]" : "text-xs"}`}>{me.name}</span>
+        <span className={`grid place-items-center rounded-full border-4 border-[#2a1a0e] bg-[#fdf6e3] ${small ? "h-12 w-12" : "h-20 w-20"} ${!me.alive ? "grayscale" : ""}`}>
+          <Avatar id={me.avatar} className={`${small ? "h-8 w-8" : "h-12 w-12"} text-[#2a1a0e]`} />
+        </span>
+        <span className="mt-0.5 text-[10px] font-black text-white/80">{me.alive ? `${handCount} cards` : "Eliminated"}</span>
+        <EmoteBubble pid={me.id} className="bottom-full left-1/2 mb-1 -translate-x-1/2" />
+      </div>
+      <div className="relative">
+        <button className="emote-bubble !px-2 text-sm" aria-label="Send a reaction" onClick={() => setOpen((v) => !v)}>…</button>
+        {open && (
+          <div className="anim-pop absolute bottom-full left-0 mb-2 grid w-40 grid-cols-2 gap-1 rounded-xl bg-black/80 p-1.5">
+            {EMOTES.map((t) => <button key={t} className="rounded-lg bg-white px-1 py-1 text-xs font-black text-[#2a1a0e] hover:bg-sun" onClick={() => { request("emote", { emote: t }).catch(() => {}); setOpen(false); }}>{t}</button>)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function useMedia(q) {
   const [m, setM] = useState(false);
   useEffect(() => {
@@ -170,110 +238,92 @@ export default function GameTable() {
 
   const drawable = myTurn && !busy && !game.turn?.pending;
 
+  const compact = short || portraitPhone;
+  const pileSize = compact ? "ms" : "md";
+  const kittens = game.kittensLeft || 0;
+  const pct = game.deckCount ? (kittens / game.deckCount) * 100 : 0;
+  const seats = arcPositions(opponents.length);
+  const pickTarget = (id) => { const ex = { ...picker.ex, targetId: id }; setPicker(null); if (plan.needs.named && ex.named === undefined) setPicker({ mode: "named", ex }); else send(ex); };
+  const topDiscard = game.discardTop[game.discardTop.length - 1];
+
   return (
-    <div className={`relative mx-auto flex max-w-6xl flex-col px-2 sm:px-4 ${short ? "h-dvh overflow-hidden py-1" : "min-h-dvh pb-2 pt-2"}`}>
+    <div className="relative h-dvh w-full select-none overflow-hidden">
+      <KitchenTable />
       <Toasts /><FxLayer /><NoticeModal /><DrawnCard />
-      {/* top bar */}
-      <header className={`flex items-center justify-between gap-2 rounded-2xl bg-black/30 px-3 ${short ? "py-0.5" : "py-2"}`}>
-        <div className="min-w-0 text-sm font-black"><span className="truncate">{room?.name}</span> <span className="rounded bg-white/10 px-1.5 text-xs text-sun">{room?.code}</span></div>
-        <div className="flex items-center gap-1.5">
-          {!connected && <span className="rounded-full bg-red-600 px-2 py-1 text-xs font-black">Reconnecting…</span>}
-          <button className="btn btn-ghost btn-sm" aria-label="Full screen, landscape" onClick={goLandscape}><Maximize className="h-4 w-4" /></button>
-          <button className="btn btn-ghost btn-sm" onClick={() => setShowLog((v) => !v)}>Log</button>
-          <button className="btn btn-ghost btn-sm" onClick={() => { setMuted(!muted); setMutedState(!muted); }} aria-label="toggle sound">{muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}</button>
-          <button className="btn btn-ghost btn-sm" onClick={() => setLeaveAsk(true)}>Leave</button>
-        </div>
-      </header>
 
-      {portraitPhone && <button className="mt-1 rounded-xl bg-sky/20 px-3 py-1 text-xs font-bold" onClick={goLandscape}>Turn your phone sideways (or tap here) to see the whole table at once.</button>}
-      {/* mobile opponent strip */}
-      <div className={`no-scrollbar flex gap-1.5 overflow-x-auto ${short ? "mt-1 justify-center" : "mt-2 pb-1 md:hidden"}`}>
-        {opponents.map((p) => <Seat key={p.id} p={p} game={game} compact tiny={short} targetable={needsTarget && ((picker.kind === "dead") === !p.alive)} onPick={(id) => { const ex = { ...picker.ex, targetId: id }; setPicker(null); const n = plan.needs; if (n.named && ex.named === undefined) setPicker({ mode: "named", ex }); else send(ex); }} />)}
+      {/* corners */}
+      <div className="absolute left-2 top-2 z-30 flex items-center gap-2">
+        <button className="wood-sign text-xs sm:text-sm" onClick={() => setLeaveAsk(true)}>LEAVE GAME</button>
+        <span className="hidden rounded bg-black/40 px-1.5 text-xs font-black text-sun sm:inline">{room?.code}</span>
+      </div>
+      <div className="absolute right-2 top-2 z-30 flex items-center gap-1.5">
+        {!connected && <span className="rounded-full bg-red-600 px-2 py-1 text-xs font-black">Reconnecting…</span>}
+        <button className="btn btn-ghost btn-sm" aria-label="Full screen, landscape" onClick={goLandscape}><Maximize className="h-4 w-4" /></button>
+        <button className="btn btn-ghost btn-sm" onClick={() => setShowLog((v) => !v)}>Log</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => { setMuted(!muted); setMutedState(!muted); }} aria-label="toggle sound">{muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}</button>
+      </div>
+      {portraitPhone && <button className="absolute inset-x-3 top-[62%] z-30 rounded-xl bg-black/60 px-3 py-1 text-xs font-bold" onClick={goLandscape}>Turn your phone sideways for the full table.</button>}
+
+      {/* opponents around the top of the table */}
+      {opponents.map((p, i) => (
+        <Opponent key={p.id} p={p} game={game} style={seats[i]} small={compact}
+          targetable={needsTarget && ((picker.kind === "dead") === !p.alive)} onPick={pickTarget} />
+      ))}
+
+      {/* centre: meter, deck, discard, turn note */}
+      <div className={`absolute left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center ${compact ? "top-[44%] gap-2" : "top-[45%] gap-5"}`}>
+        <ChanceMeter pct={pct} small={compact} />
+        <div className="flex flex-col items-center">
+          <button type="button" disabled={!drawable} onClick={() => gameAction("draw_card")} aria-label="Draw a card"
+            className={`relative rounded-2xl transition ${drawable ? "anim-turn cursor-pointer hover:scale-105" : "cursor-default"}`}>
+            <CardBack size={pileSize} />
+            {shuffling && <><CardBack size={pileSize} className="anim-riffle-l pointer-events-none !absolute inset-0" /><CardBack size={pileSize} className="anim-riffle-r pointer-events-none !absolute inset-0" /></>}
+          </button>
+          <span className="mt-1 whitespace-nowrap rounded bg-black/70 px-2 text-[11px] font-black">{game.deckCount} CARDS LEFT</span>
+        </div>
+        <div className="flex flex-col items-center">
+          {topDiscard ? <CardFace type={topDiscard} size={pileSize} onClick={() => setPreview(topDiscard)} />
+            : <div className={`flex items-center justify-center rounded-2xl border-2 border-dashed border-black/30 text-xs text-black/40 ${compact ? "h-[128px] w-[86px]" : "h-[172px] w-[112px]"}`}>discard</div>}
+          <span className="mt-1 rounded bg-black/70 px-2 text-[11px] font-black">{game.discardCount} played</span>
+        </div>
+        {game.status === "ended"
+          ? <TurnNote mine={false} name="Game over" small={compact} />
+          : <TurnNote mine={myTurn} name={currentName} remaining={game.turn?.remaining} seconds={game.status === "active" ? turnLeft : null} small={compact} />}
       </div>
 
-      {/* table */}
-      <section className={`relative mx-auto w-full flex-1 ${short ? "mt-0 min-h-0" : "mt-2 md:min-h-[430px] md:max-h-[560px]"}`} style={{ minHeight: short ? 0 : 230 }}>
-        <div className={`table-felt absolute mx-auto rounded-[50%] ${short ? "inset-x-[12%] inset-y-0" : "inset-x-0 inset-y-2 md:inset-x-[9%] md:inset-y-[9%]"}`} />
-        {/* desktop ring */}
-        <div className={`absolute inset-0 hidden ${short ? "" : "md:block"}`}>
-          {opponents.map((p, i) => (
-            <Seat key={p.id} p={p} game={game} style={pos[i]} targetable={needsTarget && ((picker.kind === "dead") === !p.alive)}
-              onPick={(id) => { const ex = { ...picker.ex, targetId: id }; setPicker(null); if (plan.needs.named && ex.named === undefined) setPicker({ mode: "named", ex }); else send(ex); }} />
-          ))}
-        </div>
-        {/* center */}
-        <div className={`absolute inset-0 flex flex-col items-center justify-center px-6 ${short ? "gap-1" : "gap-2"}`}>
-          <div className="text-center">
-            <div className={`rounded-full px-4 py-1 text-sm font-black ${myTurn ? "bg-sun text-black anim-turn" : "bg-black/40"}`}>
-              {game.status === "ended" ? "Game over" : myTurn ? `YOUR TURN${game.turn.remaining > 1 ? ` · ${game.turn.remaining} turns` : ""}` : `${currentName}'s turn${game.turn?.remaining > 1 ? ` ×${game.turn.remaining}` : ""}`}
-              {turnLeft != null && game.status === "active" && <span className="ml-2">{turnLeft}s</span>}
-            </div>
-            {turnTotal > 0 && game.status === "active" && <div className="mx-auto mt-1 h-1.5 w-40 overflow-hidden rounded-full bg-black/40"><div className="h-full bg-sun transition-all" style={{ width: `${turnProg * 100}%` }} /></div>}
+      {/* banners float over the top of the table */}
+      <div className="absolute left-1/2 top-[26%] z-30 w-[min(560px,80vw)] -translate-x-1/2 space-y-1.5">
+        <NopeBar game={game} hand={hand} myId={myId} registry={registry} />
+        {game.prompt && !game.prompt.yours && <div className="rounded-2xl bg-black/70 px-3 py-2 text-center text-sm font-bold">{game.prompt.label}</div>}
+        {game.topFaceUp && <div className="anim-pop rounded-full bg-violet-700 px-3 py-1 text-center text-xs font-black">Top card is the face-up Imploding Kitten!</div>}
+        {game.you?.peek && game.you.peek.at !== peekSeen && (
+          <div className="anim-pop rounded-2xl bg-violet-900/90 p-2">
+            <div className="mb-1 flex items-center justify-between text-xs font-black text-sun"><span>Top {game.you.peek.cards.length} cards (next first)</span><button className="btn btn-ghost btn-sm !min-h-7 !py-0" onClick={() => setPeekSeen(game.you.peek.at)}>hide</button></div>
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto">{game.you.peek.cards.map((c, i) => <CardFace key={i} type={c.type} size="xs" faceUp={c.faceUp} />)}</div>
           </div>
-          <div className="flex items-center gap-4 sm:gap-8">
-            <button type="button" disabled={!drawable} onClick={() => gameAction("draw_card")} aria-label="Draw a card" className={`relative rounded-2xl ${drawable ? "anim-turn cursor-pointer hover:scale-105" : "cursor-default"} transition`}>
-              <CardBack size={short ? "sm" : "md"} label={`${game.deckCount}`} />
-              {shuffling && <><CardBack size={short ? "sm" : "md"} className="anim-riffle-l pointer-events-none !absolute inset-0" /><CardBack size={short ? "sm" : "md"} className="anim-riffle-r pointer-events-none !absolute inset-0" /></>}
-              {drawable && <span className="absolute inset-x-0 -bottom-3 mx-auto w-max rounded-full bg-sun px-2 text-xs font-black text-black">DRAW</span>}
-            </button>
-            <div className="text-center text-2xl" title="Direction of play">{game.direction === 1 ? <RotateCw className="mx-auto h-6 w-6" /> : <RotateCcw className="mx-auto h-6 w-6" />}</div>
-            <div className="relative">
-              {game.discardTop.length ? <CardFace type={game.discardTop[game.discardTop.length - 1]} size={short ? "sm" : "md"} onClick={() => setPreview(game.discardTop[game.discardTop.length - 1])} /> : <div className={`flex items-center ${short ? "h-24 w-[68px]" : "h-[172px] w-[112px]"} justify-center rounded-2xl border-2 border-dashed border-white/20 text-xs text-white/40`}>discard</div>}
-              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2 text-[10px] font-black">{game.discardCount}</span>
-            </div>
-          </div>
-          {game.topFaceUp && <div className="anim-pop rounded-full bg-violet-700 px-3 py-1 text-xs font-black">Top card is the face-up Imploding Kitten!</div>}
-          <div className="flex flex-wrap justify-center gap-1.5 text-[11px] font-black text-white/70">
-            {game.playmat.godcat !== undefined && (game.playmat.godcat || game.playmat.devilcat) && <span className="rounded-full bg-black/40 px-2">Playmat: {game.playmat.godcat ? "" : "—"} {game.playmat.devilcat ? "" : "—"}</span>}
-            {game.stashCount > 0 && <span className="rounded-full bg-black/40 px-2">Crown stash: {game.stashCount}</span>}
-            {game.barkingFront && <span className="rounded-full bg-black/40 px-2">Barking Kitten waiting for its twin</span>}
-            {game.players.some((p) => !p.alive) && <span className="rounded-full bg-black/40 px-2">{game.players.filter((p) => !p.alive).length} out · {game.players.filter((p) => p.alive).length} alive</span>}
-          </div>
-        </div>
-      </section>
-
-      {/* banners: nope window / waiting on someone */}
-      <div className={short ? "pointer-events-auto absolute left-1/2 top-10 z-30 w-[min(560px,70vw)] -translate-x-1/2" : ""}>
-      <NopeBar game={game} hand={hand} myId={myId} registry={registry} />
-      {game.prompt && !game.prompt.yours && (
-        <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl bg-sky/15 px-3 py-2 text-sm font-bold">
-          <span>{game.prompt.label}</span>
-        </div>
-      )}
-      {game.you?.peek && game.you.peek.at !== peekSeen && (
-        <div className="anim-pop mt-2 rounded-2xl bg-violet-900/80 p-2">
-          <div className="mb-1 flex items-center justify-between text-xs font-black text-sun"><span>You see the top {game.you.peek.cards.length} cards (next first)</span><button className="btn btn-ghost btn-sm !min-h-7 !py-0" onClick={() => setPeekSeen(game.you.peek.at)}>hide</button></div>
-          <div className="no-scrollbar flex gap-1.5 overflow-x-auto">{game.you.peek.cards.map((c, i) => <CardFace key={i} type={c.type} size="xs" faceUp={c.faceUp} />)}</div>
-        </div>
-      )}
-
+        )}
       </div>
-      {/* log ticker */}
-      <div className={`mt-2 max-h-14 overflow-hidden rounded-xl bg-black/30 px-3 py-1.5 text-xs ${short ? "hidden" : ""}`}><GameLog lines={game.log} limit={2} /></div>
 
-      {/* hand area */}
-      <section className={`rounded-3xl bg-black/35 ${short ? "mt-1 px-2 py-1" : "mt-2 p-2 sm:p-3"}`}>
-        <div className={`flex flex-wrap items-center justify-between gap-2 ${short ? "" : "mb-1"}`}>
-          <div className="flex items-center gap-2 text-sm font-black">
-            <Avatar id={me?.avatar} className="h-6 w-6" /><span>{me?.name}</span>
-            <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase ${!me?.alive ? "bg-red-600" : "bg-emerald-600"}`}>{!me?.alive ? "Eliminated" : "Playing"}</span>
-            <span className="text-xs text-white/60">{hand.length} cards</span>
-            {me?.crown > 0 && <span title="Crown stash">{me.crown}</span>}
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="hidden text-xs font-bold text-white/60 sm:inline">{plan.valid ? "" : plan.hint}</span>
-            {hand.length > 1 && <button className="btn btn-ghost btn-sm" title="Mix up your hand" aria-label="Mix up your hand" onClick={() => mixHand(hand)}><Shuffle className="h-4 w-4" /></button>}
-            {sel.length > 0 && <button className="btn btn-ghost btn-sm" aria-label="View selected card" onClick={() => { const c = hand.find((x) => x.id === sel[sel.length - 1]); if (c) setPreview(c.type); }}><Eye className="h-4 w-4" /> View</button>}
-            {sel.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => setSel([])}>Clear</button>}
-            <button className={`btn btn-sm ${plan.nope ? "btn-danger" : "btn-primary"} !px-5 text-base`} disabled={!plan.valid} onClick={play}>{plan.valid ? plan.label : "Play"}</button>
-          </div>
+      {/* me: avatar + emotes (bottom-left) */}
+      <MySeat me={me} handCount={hand.length} small={compact} />
+
+      {/* actions (bottom-right) */}
+      <div className="absolute bottom-2 right-2 z-40 flex flex-col items-end gap-1.5">
+        {!plan.valid && sel.length > 0 && <span className="max-w-52 rounded-lg bg-black/70 px-2 py-1 text-right text-[11px] font-bold">{plan.hint}</span>}
+        <div className="flex gap-1.5">
+          {hand.length > 1 && <button className="btn btn-ghost btn-sm" title="Mix up your hand" aria-label="Mix up your hand" onClick={() => mixHand(hand)}><Shuffle className="h-4 w-4" /></button>}
+          {sel.length > 0 && <button className="btn btn-ghost btn-sm" aria-label="View selected card" onClick={() => { const c = hand.find((x) => x.id === sel[sel.length - 1]); if (c) setPreview(c.type); }}><Eye className="h-4 w-4" /></button>}
+          {sel.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => setSel([])}>Clear</button>}
         </div>
-        {!plan.valid && !short && <p className="mb-1 text-xs font-bold text-white/60 sm:hidden">{plan.hint}</p>}
-        {!short && <p className="mb-0.5 text-center text-[11px] font-semibold text-white/50">Hold a card to read it · drag to move it · thieves pick by position!</p>}
+        {sel.length > 0 && <button className={`btn ${plan.nope ? "btn-danger" : "btn-primary"} !px-5 text-base`} disabled={!plan.valid} onClick={play}>{plan.valid ? plan.label : "Play"}</button>}
+      </div>
+
+      {/* hand: fanned, half off the bottom edge */}
+      <div className={`absolute inset-x-0 bottom-0 z-20 mx-auto max-w-6xl ${portraitPhone ? "translate-y-[30%] px-14" : compact ? "translate-y-[30%] px-28" : "translate-y-[26%] px-32"}`}>
         {hand.length === 0
-          ? <p className="py-6 text-center text-sm font-bold text-white/50">{me?.alive ? "Your hand is empty. Draw a card!" : "You are out – watch the chaos unfold."}</p>
-          : <Hand hand={hand} sel={sel} onToggle={toggle} onPreview={setPreview} size={short ? "ms" : "md"} />}
-      </section>
+          ? <p className="mb-[12%] text-center text-sm font-bold text-white/80">{me?.alive ? "Your hand is empty. Draw a card!" : "You are out – watch the chaos unfold."}</p>
+          : <Hand hand={hand} sel={sel} onToggle={toggle} onPreview={setPreview} size={compact ? "md" : "lg"} fan />}
+      </div>
 
       {preview && (
         <Modal title={cardDef(registry, preview).name} onClose={() => setPreview(null)}>

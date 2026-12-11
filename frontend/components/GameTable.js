@@ -10,6 +10,7 @@ import { DrawnCard, FxLayer, GameLog, NoticeModal, Toasts } from "./Overlays";
 import { Modal } from "./ui";
 import Hand, { mixHand } from "./Hand";
 import { KitchenTable, ChanceMeter, TurnNote } from "./TableDecor";
+import { CARD_ART } from "../lib/cardArt";
 import { gameAction, leaveRoom, request } from "../lib/socket";
 import { setMuted, isMuted, sfx } from "../lib/sound";
 import { useCountdown, useProgress } from "../hooks/useCountdown";
@@ -187,6 +188,8 @@ export default function GameTable() {
   const [showLog, setShowLog] = useState(false);
   const [preview, setPreview] = useState(null);
   const short = useMedia("(orientation: landscape) and (max-height: 540px)");
+  const lowH = useMedia("(max-height: 420px)");
+  const tallScreen = useMedia("(min-height: 640px)");
   const portraitPhone = useMedia("(orientation: portrait) and (max-width: 640px)");
   const shuffling = useGameStore((s) => s.fx.some((f) => f.type === "shuffle"));
   const [leaveAsk, setLeaveAsk] = useState(false);
@@ -239,7 +242,9 @@ export default function GameTable() {
   const drawable = myTurn && !busy && !game.turn?.pending;
 
   const compact = short || portraitPhone;
-  const pileSize = compact ? "ms" : "md";
+  const pileSize = lowH ? "sm" : compact ? "ms" : "md";
+  const peek = game.you?.peek;
+  const showPeek = !!peek && peek.at !== peekSeen;
   const kittens = game.kittensLeft || 0;
   const pct = game.deckCount ? (kittens / game.deckCount) * 100 : 0;
   const seats = arcPositions(opponents.length);
@@ -271,7 +276,7 @@ export default function GameTable() {
       ))}
 
       {/* centre: meter, deck, discard, turn note */}
-      <div className={`absolute left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center ${compact ? "top-[44%] gap-2" : "top-[45%] gap-5"}`}>
+      <div className={`absolute left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center ${lowH ? "top-[47%] gap-2" : compact ? "top-[44%] gap-2" : "top-[45%] gap-5"}`}>
         <ChanceMeter pct={pct} small={compact} />
         <div className="flex flex-col items-center">
           <button type="button" disabled={!drawable} onClick={() => gameAction("draw_card")} aria-label="Draw a card"
@@ -280,10 +285,11 @@ export default function GameTable() {
             {shuffling && <><CardBack size={pileSize} className="anim-riffle-l pointer-events-none !absolute inset-0" /><CardBack size={pileSize} className="anim-riffle-r pointer-events-none !absolute inset-0" /></>}
           </button>
           <span className="mt-1 whitespace-nowrap rounded bg-black/70 px-2 text-[11px] font-black">{game.deckCount} CARDS LEFT</span>
+          {peek && !showPeek && <button className="mt-1 inline-flex items-center gap-1 rounded-full bg-violet-700 px-2 py-0.5 text-[11px] font-black" onClick={() => setPeekSeen(-1)}><Eye className="h-3.5 w-3.5" /> Top {peek.cards.length}</button>}
         </div>
         <div className="flex flex-col items-center">
           {topDiscard ? <CardFace type={topDiscard} size={pileSize} onClick={() => setPreview(topDiscard)} />
-            : <div className={`flex items-center justify-center rounded-2xl border-2 border-dashed border-black/30 text-xs text-black/40 ${compact ? "h-[128px] w-[86px]" : "h-[172px] w-[112px]"}`}>discard</div>}
+            : <div className={`flex items-center justify-center rounded-2xl border-2 border-dashed border-black/30 text-xs text-black/40 ${lowH ? "h-24 w-[68px]" : compact ? "h-[128px] w-[86px]" : "h-[172px] w-[112px]"}`}>discard</div>}
           <span className="mt-1 rounded bg-black/70 px-2 text-[11px] font-black">{game.discardCount} played</span>
         </div>
         {game.status === "ended"
@@ -296,12 +302,6 @@ export default function GameTable() {
         <NopeBar game={game} hand={hand} myId={myId} registry={registry} />
         {game.prompt && !game.prompt.yours && <div className="rounded-2xl bg-black/70 px-3 py-2 text-center text-sm font-bold">{game.prompt.label}</div>}
         {game.topFaceUp && <div className="anim-pop rounded-full bg-violet-700 px-3 py-1 text-center text-xs font-black">Top card is the face-up Imploding Kitten!</div>}
-        {game.you?.peek && game.you.peek.at !== peekSeen && (
-          <div className="anim-pop rounded-2xl bg-violet-900/90 p-2">
-            <div className="mb-1 flex items-center justify-between text-xs font-black text-sun"><span>Top {game.you.peek.cards.length} cards (next first)</span><button className="btn btn-ghost btn-sm !min-h-7 !py-0" onClick={() => setPeekSeen(game.you.peek.at)}>hide</button></div>
-            <div className="no-scrollbar flex gap-1.5 overflow-x-auto">{game.you.peek.cards.map((c, i) => <CardFace key={i} type={c.type} size="xs" faceUp={c.faceUp} />)}</div>
-          </div>
-        )}
       </div>
 
       {/* me: avatar + emotes (bottom-left) */}
@@ -325,10 +325,32 @@ export default function GameTable() {
           : <Hand hand={hand} sel={sel} onToggle={toggle} onPreview={setPreview} size={compact ? "md" : "lg"} fan />}
       </div>
 
+      {showPeek && (
+        <Modal title={`Top ${peek.cards.length} cards of the draw pile`} wide onClose={() => setPeekSeen(peek.at)}>
+          <p className="mb-2 text-xs text-white/70">Left is the next card drawn. Tap a card to read it.</p>
+          <div className="flex flex-wrap justify-center gap-2 pb-1">
+            {peek.cards.map((c, i) => (
+              <div key={i} className="flex flex-col items-center gap-1">
+                <CardFace type={c.type} size={lowH ? "sm" : "ms"} faceUp={c.faceUp} onClick={() => setPreview(c.type)} />
+                <span className="rounded-full bg-black/50 px-2 text-[11px] font-black">{i === 0 ? "Next" : `#${i + 1}`}</span>
+              </div>
+            ))}
+          </div>
+          <button className="btn btn-primary mt-3 w-full" onClick={() => setPeekSeen(peek.at)}>Got it</button>
+        </Modal>
+      )}
       {preview && (
-        <Modal title={cardDef(registry, preview).name} onClose={() => setPreview(null)}>
-          <div className="flex justify-center"><CardFace type={preview} size="xl" /></div>
-          <button className="btn btn-primary mt-4 w-full" onClick={() => setPreview(null)}>Close</button>
+        <Modal wide onClose={() => setPreview(null)} z={70}>
+          <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
+            <CardFace type={preview} size={tallScreen ? "xl" : "lg"} />
+            <div className="min-w-0 flex-1 text-center sm:text-left">
+              <h3 className="text-2xl font-black text-sun">{cardDef(registry, preview).name}</h3>
+              {CARD_ART[preview] && <p className="mt-1 text-sm italic text-white/60">{CARD_ART[preview].flavor}</p>}
+              <p className="mt-3 text-base font-bold leading-snug">{cardDef(registry, preview).desc}</p>
+              {CARD_ART[preview] && <p className="mt-2 text-xs font-black uppercase tracking-wide text-white/50">{CARD_ART[preview].expansion} expansion</p>}
+              <button className="btn btn-primary mt-4 w-full" onClick={() => setPreview(null)}>Close</button>
+            </div>
+          </div>
         </Modal>
       )}
       {showLog && (

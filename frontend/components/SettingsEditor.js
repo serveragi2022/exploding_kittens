@@ -76,6 +76,13 @@ export default function SettingsEditor({ settings, onChange, readOnly, registry,
             <option value={0}>Off</option><option value={15}>15 seconds</option><option value={30}>30 seconds</option><option value={60}>60 seconds</option>
           </select>
         </Field>
+        <Field label="Chaos level">
+          <select className="input" disabled={disabled} value={settings.chaos || "normal"} onChange={(e) => set({ chaos: e.target.value })}>
+            <option value="chill">Chill – a spare Defuse for every kitten</option>
+            <option value="normal">Normal – a spare Defuse for every 2 kittens</option>
+            <option value="spicy">Spicy – +1 kitten, very few spare Defuses</option>
+          </select>
+        </Field>
       </div>
 
       {settings.deckMode === "recipe" && (
@@ -120,7 +127,7 @@ export default function SettingsEditor({ settings, onChange, readOnly, registry,
 export function defaultSettings() {
   return {
     editions: { party: false, nsfw: false, imploding: false, streaking: false, barking: false, zombie: false, goodvsevil: false, recipes: false },
-    adultConfirmed: false, deckMode: "auto", recipe: "classic", customCards: {}, turnTimer: 30,
+    adultConfirmed: false, deckMode: "auto", recipe: "classic", customCards: {}, turnTimer: 30, chaos: "normal",
   };
 }
 
@@ -132,13 +139,14 @@ export function DeckSummary({ deck }) {
       <h4 className="mb-2 font-black text-sun">Deck summary <span className="text-xs font-semibold text-white/50">(for {s ? s.players : "?"} players)</span></h4>
       {s ? (
         <>
-          <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-5">
+            <Stat n={`${s.dangerPct ?? "?"}%`} l="Danger on 1st draw" tone={s.dangerPct >= 16 ? "text-red-400" : s.dangerPct >= 10 ? "text-sun" : "text-mint"} />
             <Stat n={s.totalCards} l="Total cards" />
             <Stat n={s.explosionCards} l="Explosion cards" tone="text-red-400" />
-            <Stat n={s.defuseTotal} l="Defuse cards" tone="text-mint" />
+            <Stat n={s.defuseTotal} l={`Defuse (${s.defuseInDeck} in pile)`} tone="text-mint" />
             <Stat n={s.drawPileAtStart} l="Draw pile at start" />
           </div>
-          <p className="mt-2 text-xs text-white/70">Hands: <b>{s.handSize}</b> + 1 Defuse · Enabled: {s.editions.map((e) => e.name).join(", ")}{s.recipe ? ` · Recipe: ${s.recipe}` : ""}</p>
+          <p className="mt-2 text-xs text-white/70">Hands: <b>{s.handSize}</b> + 1 Defuse · Chaos: <b className="capitalize">{s.chaos || "normal"}</b> · Enabled: {s.editions.map((e) => e.name).join(", ")}{s.recipe ? ` · Recipe: ${s.recipe}` : ""}</p>
         </>
       ) : <p className="text-sm text-white/60">The final deck is generated when the game starts.</p>}
       {deck.errors?.map((e, i) => <p key={i} className="mt-2 rounded-xl bg-red-500/25 p-2 text-sm font-bold">{e}</p>)}

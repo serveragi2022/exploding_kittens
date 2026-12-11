@@ -20,10 +20,14 @@ function defaultSettings() {
     recipe: 'classic',
     customCards: {},
     turnTimer: 30,
+    chaos: 'normal',
   };
 }
 
 /** Sanitise untrusted settings coming from the client. */
+const CHAOS = ['chill', 'normal', 'spicy'];
+const HAND = 7;
+
 function normalizeSettings(raw) {
   const d = defaultSettings();
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -35,6 +39,7 @@ function normalizeSettings(raw) {
   out.deckMode = DECK_MODES.includes(r.deckMode) ? r.deckMode : 'auto';
   out.recipe = RECIPES[r.recipe] ? r.recipe : 'classic';
   out.turnTimer = [0, 15, 30, 60].includes(Number(r.turnTimer)) ? Number(r.turnTimer) : d.turnTimer;
+  out.chaos = CHAOS.includes(r.chaos) ? r.chaos : 'normal';
   out.customCards = {};
   if (r.customCards && typeof r.customCards === 'object') {
     for (const [k, v] of Object.entries(r.customCards)) {
@@ -110,7 +115,6 @@ function buildDeckPlan(rawSettings, N, rng = Math.random) {
   const base = {};
   for (const id of ids) for (const [t, c] of Object.entries(EDITIONS[id].cards)) base[t] = (base[t] || 0) + c;
 
-  const scale = N > 5 ? Math.ceil(N / 5) : 1;
   const flags = {
     zombie: ids.includes('zombie'), goodvsevil: ids.includes('goodvsevil'), imploding: ids.includes('imploding'),
     streaking: ids.includes('streaking'), barking: ids.includes('barking'), nsfw: ids.includes('nsfw'),
@@ -121,12 +125,18 @@ function buildDeckPlan(rawSettings, N, rng = Math.random) {
   const recipe = RECIPES[settings.recipe];
   const useCustom = settings.deckMode === 'custom' || (settings.deckMode === 'recipe' && settings.recipe === 'custom');
   const poolTypes = Object.keys(base).filter((t) => !NON_POOL.has(t));
+  // Smooth scaling: enough cards for 7-card hands plus ~5 action cards per player left in the draw pile.
+  const towerBase = poolTypes.includes('tower_of_power') ? 6 : 0;
+  const uniqueTotal = poolTypes.filter((t) => UNIQUE.has(t)).reduce((a, t) => a + base[t], 0);
+  const scalableTotal = poolTypes.filter((t) => !UNIQUE.has(t)).reduce((a, t) => a + base[t], 0) || 1;
+  const targetPool = HAND * N + towerBase + Math.max(18, 5 * N);
+  const scale = Math.max(1, (targetPool - uniqueTotal) / scalableTotal);
+  const sc = (n) => Math.max(n, Math.round(n * scale));
   for (const t of poolTypes) {
-    const b = UNIQUE.has(t) ? base[t] : base[t] * scale;
-    pool[t] = b;
+    pool[t] = UNIQUE.has(t) ? base[t] : sc(base[t]);
   }
   if (settings.deckMode === 'recipe' && !useCustom) {
-    for (const t of poolTypes) pool[t] = UNIQUE.has(t) ? base[t] : weightedCount(t, base[t] * scale, recipe.weights);
+    for (const t of poolTypes) pool[t] = UNIQUE.has(t) ? base[t] : weightedCount(t, sc(base[t]), recipe.weights);
   }
   if (useCustom) {
     const custom = {};
@@ -136,7 +146,7 @@ function buildDeckPlan(rawSettings, N, rng = Math.random) {
         errors.push(`"${CARDS[t].name}" belongs to a disabled expansion and cannot be used.`);
         continue;
       }
-      const cap = UNIQUE.has(t) ? base[t] : Math.max(base[t] * scale * 2, 2);
+      const cap = UNIQUE.has(t) ? base[t] : Math.max(Math.ceil(base[t] * scale * 2), 2);
       if (n > cap) warnings.push(`${CARDS[t].name} reduced to the maximum of ${cap}.`);
       custom[t] = Math.min(n, cap);
     }
@@ -149,7 +159,7 @@ function buildDeckPlan(rawSettings, N, rng = Math.random) {
   if (settings.deckMode === 'random') {
     pool = {};
     for (const t of poolTypes) {
-      const b = UNIQUE.has(t) ? base[t] : base[t] * scale;
+      const b = UNIQUE.has(t) ? base[t] : sc(base[t]);
       pool[t] = UNIQUE.has(t) ? (rng() < 0.8 ? b : 0) : Math.max(0, Math.round(b * (0.3 + rng() * 1.5)));
     }
     pool.nope = Math.max(pool.nope || 0, 2);
@@ -162,15 +172,17 @@ function buildDeckPlan(rawSettings, N, rng = Math.random) {
   // 3. kittens & defuse
   const streak = (pool.streaking_kitten || 0) > 0;
   const imploding = flags.imploding ? 1 : 0;
-  const totalKittens = N - 1 + (streak ? 1 : 0);
+  const chaos = settings.chaos;
+  const totalKittens = N - 1 + (streak ? 1 : 0) + (chaos === 'spicy' ? 1 : 0);
   let ek = totalKittens - imploding;
   if (ek < 0) ek = 0;
   const recipeDefuse = settings.deckMode === 'recipe' && recipe.extraDefuse ? Math.ceil(N / 4) : 0;
-  const defuseAvailable = (base.defuse || 0) * scale;
-  const defuseTotal = Math.max(defuseAvailable, N) + recipeDefuse;
-  if (defuseAvailable < N) warnings.push(`Extra Defuse cards were added so every player starts with one (${defuseTotal} total).`);
-  let deckDefuse = defuseTotal - N;
-  if (N <= 3) deckDefuse = Math.min(2, deckDefuse); // official 2–3 player rule
+  // Spare Defuses in the pile keep pace with the kittens: Chill = one per kitten, Normal = one per two, Spicy = one per three.
+  let deckDefuse;
+  if (N <= 3) deckDefuse = { chill: 3, normal: 2, spicy: 1 }[chaos];
+  else deckDefuse = { chill: totalKittens, normal: Math.ceil(totalKittens / 2), spicy: Math.max(1, Math.floor(totalKittens / 3)) }[chaos];
+  deckDefuse += recipeDefuse;
+  const defuseTotal = N + deckDefuse;
   const stash = (pool.tower_of_power || 0) > 0 ? 6 : 0;
 
   // 4. hand size / sufficiency
@@ -178,8 +190,8 @@ function buildDeckPlan(rawSettings, N, rng = Math.random) {
   const towerCount = pool.tower_of_power || 0;
   const dealable = poolTotal - towerCount;
   const minRemaining = Math.max(N, 6);
-  let handSize = 7;
-  while (handSize > 3 && dealable - N * handSize - stash < minRemaining) handSize--;
+  let handSize = HAND;
+  if (useCustom) while (handSize > 3 && dealable - N * handSize - stash < minRemaining) handSize--;
   if (dealable - N * handSize - stash < minRemaining) {
     errors.push(`Not enough playable cards for ${N} players. Enable more expansions or add cards to the custom deck (have ${dealable}, need at least ${N * 3 + stash + minRemaining}).`);
   } else if (handSize < 7) {
@@ -196,8 +208,10 @@ function buildDeckPlan(rawSettings, N, rng = Math.random) {
     editions: ids.map((id) => ({ id, name: EDITIONS[id].name })),
     deckMode: settings.deckMode,
     recipe: settings.deckMode === 'recipe' ? settings.recipe : null,
-    scale,
+    scale: Math.round(scale * 100) / 100,
     houseRules: N > 5,
+    chaos,
+    dangerPct: drawPile ? Math.round(((ek + imploding) / drawPile) * 100) : 0,
     handSize,
     totalCards: poolTotal + ek + imploding + defuseTotal + (flags.goodvsevil ? 2 : 0),
     drawPileAtStart: drawPile,

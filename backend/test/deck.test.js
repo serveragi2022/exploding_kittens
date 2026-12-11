@@ -20,11 +20,22 @@ test('original 2-player deck follows the official setup', () => {
   assert.equal(p.summary.explosionCards, 1);
 });
 
-test('official 5-player original: 4 kittens, 1 spare defuse', () => {
+test('5 players: 4 kittens, spare defuses keep pace (one per two kittens), 7-card hands', () => {
   const p = buildDeckPlan({}, 5);
   assert.equal(p.ek, 4);
-  assert.equal(p.deckDefuse, 1);
+  assert.equal(p.deckDefuse, 2);
+  assert.equal(p.handSize, 7);
   assert.equal(p.summary.houseRules, false);
+});
+
+test('chaos level changes spare defuses and kittens; danger stays steady as players grow', () => {
+  assert.equal(buildDeckPlan({ chaos: 'chill' }, 8).deckDefuse, 7);
+  assert.equal(buildDeckPlan({ chaos: 'spicy' }, 8).ek, 8);
+  for (const n of [4, 6, 8, 10, 12, 15]) {
+    const d = buildDeckPlan({}, n).summary.dangerPct;
+    assert.ok(d >= 10 && d <= 17, `${n} players: ${d}%`);
+    assert.equal(buildDeckPlan({}, n).handSize, 7);
+  }
 });
 
 test('15-player house rules deck is valid and flagged as non-official', () => {

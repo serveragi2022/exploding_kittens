@@ -1,6 +1,6 @@
 "use client";
 import { Avatar } from "./Icons";
-import { Eye, Shuffle, Maximize, Skull, WifiOff, Crown, Dog, Magnet, VolumeX, Volume2, RotateCw, RotateCcw } from "lucide-react";
+import { Music, Eye, Shuffle, Maximize, Skull, WifiOff, Crown, Dog, Magnet, VolumeX, Volume2, RotateCw, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGameStore } from "../store/useGameStore";
@@ -12,7 +12,7 @@ import Hand, { mixHand } from "./Hand";
 import { KitchenTable, ChanceMeter, TurnNote } from "./TableDecor";
 import { CARD_ART } from "../lib/cardArt";
 import { gameAction, leaveRoom, request } from "../lib/socket";
-import { setMuted, isMuted, sfx } from "../lib/sound";
+import { setMuted, isMuted, sfx, music, setMusicOn, isMusicOn } from "../lib/sound";
 import { useCountdown, useProgress } from "../hooks/useCountdown";
 
 // ----------------------------------------------------------------------------- play planning
@@ -194,6 +194,13 @@ export default function GameTable() {
   const shuffling = useGameStore((s) => s.fx.some((f) => f.type === "shuffle"));
   const [leaveAsk, setLeaveAsk] = useState(false);
   const [muted, setMutedState] = useState(isMuted());
+  const [musicOn, setMusicState] = useState(isMusicOn());
+  // music needs a user gesture to start on mobile; stop it when leaving the table
+  useEffect(() => {
+    const go = () => music.start();
+    window.addEventListener("pointerdown", go, { once: true });
+    return () => { window.removeEventListener("pointerdown", go); music.stop(); };
+  }, []);
   const [peekSeen, setPeekSeen] = useState(0);
 
   const myId = session.playerId;
@@ -248,6 +255,7 @@ export default function GameTable() {
   const kittens = game.kittensLeft || 0;
   const pct = game.deckCount ? (kittens / game.deckCount) * 100 : 0;
   const seats = arcPositions(opponents.length);
+  useEffect(() => { music.setIntensity(pct / 40); }, [pct]);
   const pickTarget = (id) => { const ex = { ...picker.ex, targetId: id }; setPicker(null); if (plan.needs.named && ex.named === undefined) setPicker({ mode: "named", ex }); else send(ex); };
   const topDiscard = game.discardTop[game.discardTop.length - 1];
 
@@ -265,6 +273,7 @@ export default function GameTable() {
         {!connected && <span className="rounded-full bg-red-600 px-2 py-1 text-xs font-black">Reconnecting…</span>}
         <button className="btn btn-ghost btn-sm" aria-label="Full screen, landscape" onClick={goLandscape}><Maximize className="h-4 w-4" /></button>
         <button className="btn btn-ghost btn-sm" onClick={() => setShowLog((v) => !v)}>Log</button>
+        <button className={`btn btn-ghost btn-sm ${musicOn ? "" : "opacity-40"}`} aria-label={musicOn ? "Turn music off" : "Turn music on"} onClick={() => { setMusicOn(!musicOn); setMusicState(!musicOn); }}><Music className="h-4 w-4" /></button>
         <button className="btn btn-ghost btn-sm" onClick={() => { setMuted(!muted); setMutedState(!muted); }} aria-label="toggle sound">{muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}</button>
       </div>
       {portraitPhone && <button className="absolute inset-x-3 top-[62%] z-30 rounded-xl bg-black/60 px-3 py-1 text-xs font-bold" onClick={goLandscape}>Turn your phone sideways for the full table.</button>}

@@ -127,18 +127,18 @@ function wire(s) {
   s.on("game_started", () => { st().toast("The game begins!", "good"); sfx.turn(); });
   s.on("turn_changed", () => {});
   s.on("card_played", (d) => {
-    sfx.play();
+    sfx.play(); setTimeout(() => sfx.card(d.asCard || d.cards?.[0]), 90);
     const p = st().game?.players?.find((x) => x.id === d.playerId);
     const names = (d.cards || []).map((c) => cardName(c)).join(" + ");
     const as = d.asCard ? ` as ${cardName(d.asCard)}` : "";
     st().addFx("played", { who: p?.name || "Someone", text: `${names}${as}`, card: d.asCard || d.cards?.[0] }, 1800);
   });
-  s.on("emote", (d) => { if (d && d.playerId && d.emote) st().showEmote(d.playerId, d.emote); });
+  s.on("emote", (d) => { if (d && d.playerId && d.emote) { st().showEmote(d.playerId, d.emote); sfx.emote(); } });
   s.on("deck_shuffled", () => { st().addFx("shuffle", {}, 1400); sfx.shuffle?.(); });
   s.on("card_lost", (d) => {
     const g = st().game; const who = g?.players?.find((p) => p.id === d.to)?.name || "Someone";
     const name = st().registry?.cards?.[d.card?.type]?.name || "a card";
-    st().toast(`${who} picked your ${name}!`, "bad");
+    st().toast(`${who} picked your ${name}!`, "bad"); sfx.steal();
   });
   s.on("action_noped", () => { st().addFx("noped", {}, 1500); sfx.nope(); });
   s.on("card_drawn", (d) => {
@@ -147,14 +147,14 @@ function wire(s) {
   s.on("explosion_triggered", (d) => {
     const p = st().game?.players?.find((x) => x.id === d.playerId);
     st().addFx("boom", { who: p?.name, kind: d.kind }, 2400);
-    sfx.boom();
+    if (String(d.kind || "").includes("implod")) sfx.implode(); else sfx.boom();
   });
   s.on("defuse_used", (d) => {
     const p = st().game?.players?.find((x) => x.id === d.playerId);
     st().addFx("defuse", { who: p?.name }, 2200);
     sfx.defuse();
   });
-  s.on("player_eliminated", (d) => { st().addFx("eliminated", { who: d.name }, 2600); st().toast(`${d.name} exploded!`, "bad"); });
+  s.on("player_eliminated", (d) => { st().addFx("eliminated", { who: d.name }, 2600); st().toast(`${d.name} exploded!`, "bad"); if (d.playerId && d.playerId === st().session?.playerId) setTimeout(sfx.lose, 1200); });
   s.on("player_revived", (d) => { const p = st().game?.players?.find((x) => x.id === d.playerId); st().toast(`${p?.name || "A player"} is back from the dead!`, "good"); });
   s.on("player_won", (d) => { st().addFx("win", { who: d.name }, 6000); sfx.win(); });
   s.on("future_seen", (d) => {

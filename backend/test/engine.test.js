@@ -572,3 +572,49 @@ test('arrange_hand reorders your own hand and validates ids', () => {
   assert.deepEqual(types(s, 'p1'), ['favor', 'skip', 'attack']);
   assert.equal(act(s, 'p1', { type: 'arrange_hand', cardIds: [ids[0]] }).ok, false);
 });
+
+test('no Defuse: the explosion resolves on its own after a short beat (nobody waits for "accept")', () => {
+  const s = noNopes(newGame(3));
+  s.rules.promptMs = 60000; // production-like timers
+  hand(s, 'p0', ['skip']);
+  deck(s, ['exploding_kitten', ...FILL]);
+  const t0 = 10_000;
+  ok(engine.act(s, 'p0', { type: 'draw_card' }, t0));
+  assert.equal(s.prompt.type, 'explosion');
+  assert.ok(s.prompt.expiresAt - t0 <= 3000, 'auto-resolves within ~2.6s');
+  engine.tick(s, t0 + 3000);
+  assert.equal(s.players.p0.alive, false);
+});
+
+test('with a Defuse the player has 15s, then it is used automatically', () => {
+  const s = noNopes(newGame(3));
+  s.rules.promptMs = 60000;
+  hand(s, 'p0', ['defuse']);
+  deck(s, ['exploding_kitten', ...FILL]);
+  ok(engine.act(s, 'p0', { type: 'draw_card' }, 5000));
+  assert.equal(s.prompt.expiresAt, 5000 + 15000);
+  engine.tick(s, 5000 + 15001);
+  assert.equal(s.prompt.type, 'insert');
+  assert.equal(s.prompt.expiresAt, 5000 + 15001 + 20000);
+});
+
+test('pause freezes timers, blocks actions and resumes with the remaining time', () => {
+  const s = noNopes(newGame(3));
+  s.rules.turnMs = 30000;
+  s.turn.deadline = 1000 + 30000;
+  ok(engine.pauseGame(s, 'p0', 1000 + 10000));
+  assert.equal(engine.act(s, 'p0', { type: 'draw_card' }, 1000 + 11000).ok, false);
+  assert.equal(engine.tick(s, 1000 + 100000), false); // nothing expires while paused
+  assert.equal(s.turn.playerId, 'p0');
+  ok(engine.resumeGame(s, 1000 + 120000));
+  assert.equal(s.turn.deadline, 1000 + 120000 + 20000); // 20s were left when paused
+  assert.equal(engine.viewFor(s, 'p0').paused, null);
+});
+
+test('a forgotten pause ends by itself after 3 minutes', () => {
+  const s = noNopes(newGame(3));
+  ok(engine.pauseGame(s, 'p0', 1000));
+  assert.ok(engine.viewFor(s, 'p1').paused);
+  assert.equal(engine.tick(s, 1000 + 180001), true);
+  assert.equal(s.paused, null);
+});

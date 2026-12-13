@@ -54,7 +54,7 @@ export function FxLayer() {
           <div key={f.id} className="absolute inset-0 flex items-center justify-center"><div className="anim-boom text-[16vmin] font-black text-red-400 drop-shadow-[0_6px_0_rgba(0,0,0,.6)]">NOPE!</div></div>
         );
         if (f.type === "played") return (
-          <div key={f.id} className="absolute inset-x-0 top-14 flex justify-center"><div className="anim-slideup rounded-full bg-black/70 px-4 py-2 text-sm font-black text-sun sm:text-base"><CardIcon type={f.card} className="mr-1.5 inline h-4 w-4 align-[-2px]" />{f.who} played {f.text}</div></div>
+          <div key={f.id} className="absolute inset-x-0 top-[17%] flex justify-center px-3"><div className="anim-slideup flex max-w-full items-center gap-2 rounded-2xl border-4 border-[#2a1a0e] bg-[#fff3c4] px-4 py-2 text-base font-black text-[#2a1a0e] shadow-xl sm:text-xl"><CardIcon type={f.card} className="h-6 w-6 shrink-0" /><span className="truncate">{f.who} played {f.text}{f.to ? ` → ${f.to}` : ""}</span></div></div>
         );
         if (f.type === "win") return (
           <div key={f.id} className="absolute inset-0"><Confetti /><div className="absolute inset-x-0 top-[30%] flex justify-center"><div className="anim-pop rounded-3xl bg-black/70 px-8 py-5 text-center text-4xl font-black text-sun">{f.who} wins!</div></div></div>

@@ -24,6 +24,13 @@ function Explosion({ pr }) {
   const [confirm, setConfirm] = useState(false);
   const [t1, t2] = TITLES[pr.source] || TITLES.draw;
   const o = pr.options || {};
+  if (!o.defuse && !o.zombie && !o.hold) return (
+    <div className="pointer-events-none fixed inset-x-0 top-[24%] z-[75] flex justify-center px-4">
+      <div className="anim-shake rounded-2xl border-4 border-[#2a1a0e] bg-red-600 px-5 py-3 text-center font-black text-white shadow-2xl">
+        <div className="text-xl">{t1}</div><div className="text-sm opacity-90">No Defuse. You are out…</div>
+      </div>
+    </div>
+  );
   return (
     <Modal title={t1} z={75}>
       <div className="flex justify-center"><CardFace type={pr.card.type} size="md" className="anim-shake" /></div>

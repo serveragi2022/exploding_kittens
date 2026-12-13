@@ -85,7 +85,7 @@ function SortableCard({ id, style, fanStyle, children, onPointerDown, onPointerU
     <div ref={setNodeRef} {...attributes} {...listeners}
       onPointerDown={(e) => { listeners?.onPointerDown?.(e); onPointerDown(); }}
       onPointerUp={onPointerUp} onPointerLeave={onPointerLeave} onContextMenu={(e) => e.preventDefault()}
-      className="shrink-0 select-none touch-none"
+      className="pointer-events-auto shrink-0 select-none touch-none"
       style={{ ...style, transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 30 : undefined, opacity: isDragging ? 0.9 : 1 }}>
       <div className="fan-slot" style={fanStyle}>{children}</div>
     </div>

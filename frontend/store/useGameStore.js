@@ -35,6 +35,14 @@ export const useGameStore = create((set, get) => ({
     set((s) => ({ toasts: [...s.toasts.slice(-4), { id, text, kind }] }));
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === "error" ? 5000 : 3200);
   },
+  alert: null,
+  removeVotes: {},
+  setRemoveVote: (id, v) => set((s) => ({ removeVotes: { ...s.removeVotes, [id]: v } })),
+  showAlert: (a, ms = 3800) => {
+    const at = Date.now();
+    set({ alert: { ...a, at } });
+    setTimeout(() => set((s) => (s.alert?.at === at ? { alert: null } : {})), ms);
+  },
   showEmote: (pid, text) => {
     const at = Date.now();
     set((s) => ({ emotes: { ...s.emotes, [pid]: { text, at } } }));

@@ -6,6 +6,8 @@
  */
 const crypto = require('crypto');
 const engine = require('../game/engine');
+const botBrain = require('../game/bot');
+const { NAMES } = botBrain;
 const { buildDeckPlan, normalizeSettings, MIN_PLAYERS, MAX_PLAYERS } = require('../game/deck');
 const {
   AppError, AVATARS, generateCode, normalizeCode, cleanText, newToken, hashToken, tokenMatches, hashPassword, checkPassword,
@@ -53,13 +55,13 @@ class RoomManager {
     for (const p of players) {
       room.players.set(p.id, {
         id: p.id, nickname: p.nickname, avatar: p.avatar, tokenHash: p.session_token_hash, isHost: p.is_host, isReady: p.is_ready,
-        connected: false, disconnectedAt: this.now(), joinedAt: new Date(p.joined_at).getTime(), sockets: new Set(),
+        isBot: p.session_token_hash === 'bot', connected: p.session_token_hash === 'bot', disconnectedAt: p.session_token_hash === 'bot' ? null : this.now(), joinedAt: new Date(p.joined_at).getTime(), sockets: new Set(),
       });
     }
     if (engineState && (room.status === 'playing' || room.status === 'ended')) {
       room.game = engine.restore(engineState);
       const t = this.now();
-      for (const id of room.game.order) engine.setConnected(room.game, id, false, t);
+      for (const id of room.game.order) engine.setConnected(room.game, id, !!(room.players.get(id) && room.players.get(id).isBot), t);
       room.game.clock = t;
       if (room.game.status === 'active') room.status = 'playing';
     } else if (room.status === 'playing') {
@@ -92,7 +94,7 @@ class RoomManager {
   // ------------------------------------------------------------------ views
   playerList(room) {
     return [...room.players.values()].sort((a, b) => a.joinedAt - b.joinedAt).map((p) => ({
-      id: p.id, nickname: p.nickname, avatar: p.avatar, isHost: p.id === room.hostId, isReady: p.isReady, connected: p.connected,
+      id: p.id, nickname: p.nickname, avatar: p.avatar, isHost: p.id === room.hostId, isReady: p.isReady, connected: p.connected, isBot: !!p.isBot,
     }));
   }
   deckPreview(room) {
@@ -223,6 +225,7 @@ class RoomManager {
   }
 
   markConnected(room, player) {
+    if (room.votes) room.votes.delete(player.id);
     const was = player.connected;
     player.connected = true; player.disconnectedAt = null;
     clearTimeout(room.timers.lobby.get(player.id)); room.timers.lobby.delete(player.id);
@@ -471,6 +474,7 @@ class RoomManager {
     this.flushOutbox(room);
     this.broadcastGame(room);
     this.scheduleTick(room);
+    this.scheduleBot(room);
   }
 
   /** Validates + executes one player's in-game action. */
@@ -498,11 +502,103 @@ class RoomManager {
     return {};
   }
 
+  // ------------------------------------------------------------------ bots
+  async addBot(room, hostId) {
+    this.requireHost(room, hostId);
+    this.requireLobby(room);
+    if (room.players.size >= room.maxPlayers) throw new AppError('ROOM_FULL', 'The room is full.');
+    const taken = new Set([...room.players.values()].map((p) => p.nickname.toLowerCase()));
+    const name = NAMES.map((n) => 'Bot ' + n).find((n) => !taken.has(n.toLowerCase())) || 'Bot ' + crypto.randomUUID().slice(0, 4);
+    const player = {
+      id: crypto.randomUUID(), nickname: name, avatar: 'bot', tokenHash: 'bot', isHost: false, isReady: true, isBot: true,
+      connected: true, disconnectedAt: null, joinedAt: this.now(), sockets: new Set(),
+    };
+    room.players.set(player.id, player);
+    try { await this.repo.insertPlayerLocked(room, player); } catch (e) { room.players.delete(player.id); throw e; }
+    this.touch(room);
+    this.broadcastRoom(room);
+  }
+
+  /** Bots think for a moment, then act: resolve their own prompts or take their turn. */
+  scheduleBot(room) {
+    clearTimeout(room.timers.bot);
+    const g = room.game;
+    if (!g || g.status !== 'active' || g.paused || g.window) return;
+    const botId = g.prompt ? g.prompt.playerId : g.turn && !g.turn.pending ? g.turn.playerId : null;
+    const bot = botId && room.players.get(botId);
+    if (!bot || !bot.isBot) return;
+    const base = this.config.BOT_DELAY_MS != null ? this.config.BOT_DELAY_MS : 900;
+    room.timers.bot = setTimeout(() => this.botStep(room, botId), base + Math.random() * base);
+    room.timers.bot.unref && room.timers.bot.unref();
+  }
+  botStep(room, botId) {
+    try {
+      const g = room.game;
+      if (!g || g.status !== 'active' || g.paused || g.window) return;
+      if (g.prompt) {
+        if (g.prompt.playerId !== botId) return;
+        const mode = g.prompt.type === 'explosion' ? botBrain.explosionMode(engine.viewFor(g, botId).prompt.options, Object.values(g.players).filter((x) => x.alive).length) : null;
+        if (mode) { const r = engine.act(g, botId, { type: 'use_defuse', mode }, this.now()); if (!r.ok) engine.autoResolve(g, this.now()); }
+        else engine.autoResolve(g, this.now());
+      } else if (g.turn && g.turn.playerId === botId && !g.turn.pending) {
+        const me = g.players[botId];
+        const key = botId + ':' + me.stats.drawn;
+        if (!room.botTurn || room.botTurn.key !== key) room.botTurn = { key, n: 0 };
+        const action = botBrain.decide(g, botId, Math.random, room.botTurn.n);
+        let res = { ok: false };
+        if (action) { room.botTurn.n++; res = engine.act(g, botId, action, this.now()); }
+        if (!res.ok) res = engine.act(g, botId, { type: 'draw_card' }, this.now());
+      } else return;
+      this.touch(room);
+      this.afterGameChange(room);
+    } catch (e) { console.error('[bot]', e); }
+  }
+
+  // ------------------------------------------------------------------ rematch & votes
+  async rematch(room, hostId) {
+    this.requireHost(room, hostId);
+    if (!room.game || room.game.status !== 'ended') throw new AppError('LOCKED', 'The game is not over yet.');
+    await this.returnToLobby(room, hostId);
+    for (const p of room.players.values()) if (p.connected) p.isReady = true;
+    await this.startGame(room, hostId);
+  }
+
+  /** Vote to drop a disconnected player. The host can remove them straight away. */
+  async voteRemove(room, voterId, targetId) {
+    const g = room.game;
+    if (!g || g.status !== 'active') throw new AppError('ILLEGAL', 'No game is running.');
+    const voter = this.requirePlayer(room, voterId), target = this.requirePlayer(room, targetId);
+    if (!voter.connected || voter.isBot || !g.players[voterId] || !g.players[voterId].alive) throw new AppError('ILLEGAL', 'Only players still in the game can vote.');
+    if (target.connected || !g.players[targetId] || !g.players[targetId].alive) throw new AppError('ILLEGAL', 'That player is not offline.');
+    room.votes = room.votes || new Map();
+    const set = room.votes.get(targetId) || new Set();
+    set.add(voterId); room.votes.set(targetId, set);
+    const humans = [...room.players.values()].filter((p) => p.connected && !p.isBot && g.players[p.id] && g.players[p.id].alive);
+    const need = Math.floor(humans.length / 2) + 1;
+    const votes = humans.filter((p) => set.has(p.id)).length;
+    if (voterId === room.hostId || votes >= need) {
+      room.votes.delete(targetId);
+      await this.removePlayer(room, target, 'removed');
+      return;
+    }
+    this.emitRoom(room, 'remove_vote', { targetId, votes, need });
+  }
+
+  pauseGame(room, playerId, paused) {
+    if (!room.game || room.game.status !== 'active') throw new AppError('ILLEGAL', 'There is no running game.');
+    if (playerId !== room.hostId) throw new AppError('NOT_HOST', 'Only the host can pause the game.');
+    const res = paused ? engine.pauseGame(room.game, playerId, this.now()) : engine.resumeGame(room.game, this.now());
+    if (!res.ok) throw new AppError('ILLEGAL', res.error);
+    this.touch(room);
+    this.afterGameChange(room);
+  }
+
   afterGameChange(room) {
     this.flushOutbox(room);
     this.broadcastGame(room);
     if (room.game.status === 'ended') { this.handleGameEnd(room); return; }
     this.scheduleTick(room);
+    this.scheduleBot(room);
     this.persistGameSoon(room);
   }
 

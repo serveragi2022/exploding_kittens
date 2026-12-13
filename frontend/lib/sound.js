@@ -92,6 +92,8 @@ export const sfx = {
   steal: () => arp([64, 63, 64, 67], 0.09, (f, t) => osc({ f, t, dur: 0.1, type: "triangle", vol: 0.08, cutoff: 1800 })),
   win: () => { music.duck(4000); arp([60, 64, 67, 72, 67, 72, 76, 79, 84], 0.11, mallet, 0.11); [60, 64, 67, 72].forEach((m) => osc({ f: N(m), t: 1.0, dur: 1.4, type: "triangle", vol: 0.05, wet: 0.4 })); },
   lose: () => arp([67, 66, 65, 60], 0.22, (f, t) => osc({ f, f2: f * 0.97, t, dur: 0.3, type: "triangle", vol: 0.08 })),
+  alert: () => { osc({ f: 880, dur: 0.12, type: "square", vol: 0.06, cutoff: 2500 }); osc({ f: 660, dur: 0.12, type: "square", vol: 0.06, cutoff: 2500, t: 0.14 }); osc({ f: 880, dur: 0.2, type: "square", vol: 0.07, cutoff: 2500, t: 0.28 }); },
+  tick: () => osc({ f: 1400, dur: 0.04, type: "square", vol: 0.04, cutoff: 3000 }),
   emote: () => osc({ f: 700, f2: 1100, dur: 0.08, vol: 0.06 }),
   error: () => osc({ f: 180, dur: 0.15, type: "square", vol: 0.04, cutoff: 900 }),
   meow: () => meow(0, 560 + Math.random() * 160),

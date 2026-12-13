@@ -13,6 +13,7 @@
 const crypto = require('crypto');
 const { CARDS } = require('./cards');
 
+const EXPLOSION_AUTO_MS = 2600, EXPLOSION_CHOICE_MS = 15000, INSERT_MS = 20000, PAUSE_MAX_MS = 180000;
 const DEFAULT_RULES = { windowMs: 4000, turnMs: 0, promptMs: 60000, graceMs: 20000 };
 
 let rand = () => crypto.randomInt(0, 0x100000000) / 0x100000000;
@@ -165,7 +166,7 @@ function advance(s) {
     if (s.interrupts.length) {
       s.prompt = s.interrupts.shift();
       s.prompt.id = 'p' + (++s.seq);
-      s.prompt.expiresAt = s.rules.promptMs ? s.clock + s.rules.promptMs : null;
+      s.prompt.expiresAt = promptTimeout(s, s.prompt);
       return;
     }
     if (aliveIds(s).length <= 1) { endGame(s); return; }
@@ -227,6 +228,9 @@ function eliminate(s, pid, killer, cause) {
   if (killer && killer.id && killer.type === 'imploding_kitten') s.removed.push(killer);
   p.diedWith = realKiller;
   if (!s.rules.zombie) { s.discard.push(...p.hand); p.hand = []; }
+  // a kitten held by a Streaking Kitten goes back into the pile with its owner out, otherwise it would vanish from the game
+  const heldEK = p.hand.filter((c) => c.type === 'exploding_kitten');
+  if (heldEK.length) { p.hand = p.hand.filter((c) => c.type !== 'exploding_kitten'); s.deck.push(...heldEK); s.deck = shuffle(s.deck); touchDeck(s); }
   if (p.crown.length) { s.discard.push(...p.crown); p.crown = []; }
   if (p.front.barking) { s.discard.push(p.front.barking); p.front.barking = null; s.barkingFront = null; }
   if (p.front.takenBy) { if (p.front.ittCard) s.discard.push(p.front.ittCard); p.front.takenBy = null; p.front.ittCard = null; }
@@ -307,6 +311,19 @@ function drawFor(s, pid, where) {
     s.discard = s.discard.filter((c) => !reuse.includes(c));
     s.deck = shuffle(reuse);
     log(s, 'The draw pile ran dry – the discard pile is reshuffled.', 'system');
+    // Sudden death: if every kitten left in play is being held by a Streaking Kitten, the game could never end.
+    if (!s.deck.some((c) => c.type === 'exploding_kitten' || c.type === 'imploding_kitten')) {
+      for (const q of Object.values(s.players)) {
+        if (!q.alive) continue;
+        const i = q.hand.findIndex((c) => c.type === 'exploding_kitten');
+        if (i >= 0) {
+          const [k] = q.hand.splice(i, 1);
+          s.deck.push(k);
+          log(s, `${q.name}'s held kitten wriggles free and is shuffled back into the draw pile!`, 'system');
+        }
+      }
+      s.deck = shuffle(s.deck);
+    }
   }
   if (!s.deck.length) { log(s, 'There are no cards left to draw.', 'system'); return false; }
   const card = where === 'bottom' ? s.deck.pop() : s.deck.shift();
@@ -936,6 +953,7 @@ function act(s, pid, action, now) {
   try {
     if (s.status !== 'active') return { ok: false, error: 'The game is over.' };
     if (!s.players[pid]) return { ok: false, error: 'You are not in this game.' };
+    if (s.paused && action.type !== 'arrange_hand') return { ok: false, error: 'The game is paused.' };
     let res;
     switch (action.type) {
       case 'play_card': res = doPlay(s, pid, action); break;
@@ -976,6 +994,17 @@ function setConnected(s, pid, connected, now) {
   p.disconnectedAt = connected ? null : s.clock;
 }
 
+/** How long a prompt may wait. Short for explosions so nobody is held up. */
+function promptTimeout(s, pr) {
+  if (!s.rules.promptMs) return null;
+  let ms = s.rules.promptMs;
+  if (pr.type === 'explosion') {
+    const o = explosionOptions(s, pr);
+    ms = o.defuse || o.zombie || o.hold ? Math.min(ms, EXPLOSION_CHOICE_MS) : EXPLOSION_AUTO_MS; // no way out: resolve itself
+  } else if (pr.type === 'insert') ms = Math.min(ms, INSERT_MS);
+  return s.clock + ms;
+}
+
 function promptDeadline(s, pr) {
   const p = s.players[pr.playerId];
   let d = pr.expiresAt;
@@ -997,6 +1026,7 @@ function turnDeadline(s) {
 /** Next time tick() must be called (ms epoch) or null. */
 function nextDeadline(s) {
   if (s.status !== 'active') return null;
+  if (s.paused) return s.paused.autoAt;
   if (s.window) return s.window.expiresAt;
   if (s.prompt) return promptDeadline(s, s.prompt);
   return turnDeadline(s);
@@ -1032,9 +1062,48 @@ function autoPrompt(s) {
 }
 
 /** Resolve whatever has timed out. Returns true when state changed. */
+/** Freeze every countdown. Remaining times are stored and restored on resume. */
+function pauseGame(s, byId, now) {
+  if (s.status !== 'active' || s.paused) return { ok: false, error: 'Nothing to pause.' };
+  s.clock = now;
+  const rem = {};
+  if (s.window) rem.window = Math.max(0, s.window.expiresAt - now);
+  if (s.prompt && s.prompt.expiresAt != null) rem.prompt = Math.max(0, s.prompt.expiresAt - now);
+  if (s.turn && s.turn.deadline != null) rem.turn = Math.max(0, s.turn.deadline - now);
+  s.paused = { by: byId, at: now, autoAt: now + PAUSE_MAX_MS, rem };
+  log(s, `${nm(s, byId)} paused the game.`, 'system');
+  s.version++;
+  return { ok: true };
+}
+function resumeGame(s, now) {
+  if (!s.paused) return { ok: false, error: 'The game is not paused.' };
+  const { rem, at, by } = s.paused;
+  const gap = now - at;
+  s.clock = now;
+  if (rem.window != null && s.window) s.window.expiresAt = now + rem.window;
+  if (rem.prompt != null && s.prompt) s.prompt.expiresAt = now + rem.prompt;
+  if (rem.turn != null && s.turn) s.turn.deadline = now + rem.turn;
+  for (const p of Object.values(s.players)) if (p.disconnectedAt != null) p.disconnectedAt += gap;
+  s.paused = null;
+  log(s, 'The game continues.', 'system');
+  s.version++;
+  return { ok: true };
+}
+
+/** Let the engine resolve the current prompt on a bot's behalf (same logic as a timeout). */
+function autoResolve(s, now) {
+  if (s.status !== 'active' || s.paused || !s.prompt) return false;
+  if (now) s.clock = now;
+  autoPrompt(s);
+  advance(s);
+  s.version++;
+  return true;
+}
+
 function tick(s, now) {
   if (s.status !== 'active') return false;
   s.clock = now;
+  if (s.paused) { if (now >= s.paused.autoAt) { resumeGame(s, now); s.version++; return true; } return false; }
   let changed = false;
   if (s.window) {
     if (now >= s.window.expiresAt) { resolveWindow(s); changed = true; }
@@ -1125,6 +1194,7 @@ function viewFor(s, viewerId) {
     playmat: s.playmat,
     stashCount: s.stash.length,
     barkingFront: s.barkingFront ? s.barkingFront.playerId : null,
+    paused: s.paused ? { by: s.paused.by, byName: nm(s, s.paused.by), autoAt: s.paused.autoAt } : null,
     turn: s.turn ? { playerId: s.turn.playerId, remaining: s.turn.remaining, deadline: turnDeadline(s), pending: !!s.pendingEnd } : null,
     window: s.window ? { id: s.window.id, actorId: s.window.actorId, label: s.window.label, cards: s.window.cardTypes, nopes: s.window.nopes.length, expiresAt: s.window.expiresAt } : null,
     prompt: s.prompt ? promptView(s, s.prompt, viewerId) : null,
@@ -1156,6 +1226,6 @@ const testing = {
 };
 
 module.exports = {
-  createGame, act, tick, forfeit, viewFor, snapshot, restore, drainOutbox, setConnected, nextDeadline,
+  createGame, act, tick, autoResolve, pauseGame, resumeGame, forfeit, viewFor, snapshot, restore, drainOutbox, setConnected, nextDeadline,
   setRng, shuffle, testing, DEFAULT_RULES, summarize, endGame, advance,
 };

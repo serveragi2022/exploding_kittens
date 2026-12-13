@@ -1,6 +1,6 @@
 "use client";
 import { Avatar } from "./Icons";
-import { Music, Eye, Shuffle, Maximize, Skull, WifiOff, Crown, Dog, Magnet, VolumeX, Volume2, RotateCw, RotateCcw } from "lucide-react";
+import { ArrowDownAZ, CircleHelp, UserX, Pause, Play, ShieldCheck, ShieldOff, Music, Eye, Shuffle, Maximize, Skull, WifiOff, Crown, Dog, Magnet, VolumeX, Volume2, RotateCw, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGameStore } from "../store/useGameStore";
@@ -9,6 +9,7 @@ import PromptModal from "./Prompts";
 import { DrawnCard, FxLayer, GameLog, NoticeModal, Toasts } from "./Overlays";
 import { Modal } from "./ui";
 import Hand, { mixHand } from "./Hand";
+import CardGuide from "./CardGuide";
 import { KitchenTable, ChanceMeter, TurnNote } from "./TableDecor";
 import { CARD_ART } from "../lib/cardArt";
 import { gameAction, leaveRoom, request } from "../lib/socket";
@@ -52,6 +53,11 @@ function planPlay(sel, hand, registry, game, myTurn) {
 }
 
 // ----------------------------------------------------------------------------- seats
+function PauseClock({ at }) {
+  const left = useCountdown(at);
+  return left == null ? null : <p className="text-xs opacity-60">Resumes by itself in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</p>;
+}
+
 function arcPositions(n) {
   return Array.from({ length: n }, (_, i) => {
     const t = n === 1 ? 0.5 : i / (n - 1);
@@ -70,14 +76,15 @@ function EmoteBubble({ pid, className = "" }) {
   return <span key={e.at} className={`emote-bubble anim-pop absolute z-40 text-xs ${className}`}>{e.text}</span>;
 }
 
-function Opponent({ p, game, style, small, targetable, onPick }) {
+function Opponent({ p, game, style, small, targetable, onPick, ring, danger }) {
   const isTurn = game.status === "active" && game.turn?.playerId === p.id;
   const size = small ? "h-11 w-11" : "h-16 w-16";
   return (
     <button type="button" disabled={!targetable} onClick={() => targetable && onPick(p.id)} style={style}
       className={`absolute z-10 flex -translate-x-1/2 flex-col items-center ${!p.alive ? "opacity-60 grayscale" : ""}`}>
       <span className={`name-tag mb-0.5 max-w-28 truncate ${small ? "text-[10px]" : "text-xs"} ${isTurn ? "!bg-sun !text-black" : ""}`}>{p.name}</span>
-      <span className={`relative grid ${size} place-items-center rounded-full border-4 bg-[#fdf6e3] ${isTurn ? "anim-turn border-sun" : targetable ? "anim-turn border-bubble" : "border-[#2a1a0e]"}`}>
+      <span className={`relative grid ${size} place-items-center rounded-full border-4 bg-[#fdf6e3] ${danger ? "anim-turn !border-red-500 ring-4 ring-red-500/70" : isTurn ? "anim-turn border-sun" : targetable ? "anim-turn border-bubble" : "border-[#2a1a0e]"}`}
+        style={ring != null ? { boxShadow: `0 0 0 4px #2a1a0e, 0 0 0 8px ${ring < 0.25 ? "#ef4444" : "#ffd23f"}`, background: `conic-gradient(${ring < 0.25 ? "#ef4444" : "#ffd23f"} ${ring * 360}deg, #fdf6e3 0)` } : undefined}>
         <Avatar id={p.avatar} className={small ? "h-7 w-7 text-[#2a1a0e]" : "h-10 w-10 text-[#2a1a0e]"} />
         {!p.alive && <Skull className="absolute -right-1 -top-1 h-5 w-5 rounded-full bg-black/70 p-0.5 text-red-300" />}
         {p.status === "disconnected" && p.alive && <WifiOff className="absolute -right-1 -top-1 h-5 w-5 rounded-full bg-black/70 p-0.5 text-white" />}
@@ -94,14 +101,15 @@ function Opponent({ p, game, style, small, targetable, onPick }) {
   );
 }
 
-function MySeat({ me, handCount, small }) {
+function MySeat({ me, handCount, small, ring }) {
   const [open, setOpen] = useState(false);
   if (!me) return null;
   return (
     <div className="absolute bottom-2 left-2 z-40 flex items-end gap-1">
       <div className="relative flex flex-col items-center">
         <span className={`name-tag mb-0.5 ${small ? "text-[10px]" : "text-xs"}`}>{me.name}</span>
-        <span className={`grid place-items-center rounded-full border-4 border-[#2a1a0e] bg-[#fdf6e3] ${small ? "h-12 w-12" : "h-20 w-20"} ${!me.alive ? "grayscale" : ""}`}>
+        <span className={`grid place-items-center rounded-full border-4 border-[#2a1a0e] bg-[#fdf6e3] ${small ? "h-12 w-12" : "h-20 w-20"} ${!me.alive ? "grayscale" : ""}`}
+          style={ring != null ? { boxShadow: `0 0 0 4px #2a1a0e, 0 0 0 8px ${ring < 0.25 ? "#ef4444" : "#ffd23f"}`, background: `conic-gradient(${ring < 0.25 ? "#ef4444" : "#ffd23f"} ${ring * 360}deg, #fdf6e3 0)` } : undefined}>
           <Avatar id={me.avatar} className={`${small ? "h-8 w-8" : "h-12 w-12"} text-[#2a1a0e]`} />
         </span>
         <span className="mt-0.5 text-[10px] font-black text-white/80">{me.alive ? `${handCount} cards` : "Eliminated"}</span>
@@ -248,6 +256,32 @@ export default function GameTable() {
 
   const drawable = myTurn && !busy && !game.turn?.pending;
 
+  const alertNow = useGameStore((s) => s.alert);
+  const [guide, setGuide] = useState(false);
+  const removeVotes = useGameStore((s) => s.removeVotes);
+  const offline = game.status === "active" ? opponents.filter((p) => p.status === "disconnected" && p.alive) : [];
+  const sortHand = () => { const k = (c) => `${cardDef(registry, c.type).kind}|${c.type}`; const ids = [...hand].sort((a, b) => k(a).localeCompare(k(b))).map((c) => c.id); gameAction("arrange_hand", { cardIds: ids }); };
+  const paused = game.paused;
+  const isHostNow = room?.hostId === myId;
+  const [safeDraw, setSafeDraw] = useState(() => typeof window === "undefined" || localStorage.getItem("ek_safedraw") !== "0");
+  const coarse = useMedia("(pointer: coarse)");
+  const holdToDraw = coarse && safeDraw;
+  const [holding, setHolding] = useState(false);
+  const holdT = useRef(null);
+  const startHold = () => { if (!drawable) return; setHolding(true); clearTimeout(holdT.current); holdT.current = setTimeout(() => { setHolding(false); try { navigator.vibrate?.(30); } catch {} gameAction("draw_card"); }, 450); };
+  const endHold = () => { clearTimeout(holdT.current); setHolding(false); };
+  // keep the screen on while playing
+  useEffect(() => {
+    let lock; const get = async () => { try { lock = await navigator.wakeLock?.request("screen"); } catch {} };
+    get(); const vis = () => { if (document.visibilityState === "visible") get(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { document.removeEventListener("visibilitychange", vis); lock?.release?.().catch(() => {}); };
+  }, []);
+  // music follows the pause
+  useEffect(() => { if (paused) music.stop(); else if (isMusicOn()) music.start(); }, [!!paused]); // eslint-disable-line react-hooks/exhaustive-deps
+  // last-5-seconds ticks on my turn
+  useEffect(() => { if (myTurn && turnLeft != null && turnLeft > 0 && turnLeft <= 5 && !paused) sfx.tick(); }, [turnLeft]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ringPct = (id) => (turnTotal && turnLeft != null && game.status === "active" && game.turn?.playerId === id ? Math.min(1, turnLeft / (turnTotal / 1000)) : null);
   const compact = short || portraitPhone;
   const pileSize = lowH ? "sm" : compact ? "ms" : "md";
   const peek = game.you?.peek;
@@ -272,7 +306,10 @@ export default function GameTable() {
       <div className="absolute right-2 top-2 z-30 flex items-center gap-1.5">
         {!connected && <span className="rounded-full bg-red-600 px-2 py-1 text-xs font-black">Reconnecting…</span>}
         <button className="btn btn-ghost btn-sm" aria-label="Full screen, landscape" onClick={goLandscape}><Maximize className="h-4 w-4" /></button>
+        <button className="btn btn-ghost btn-sm" aria-label="Card guide" onClick={() => setGuide(true)}><CircleHelp className="h-4 w-4" /></button>
         <button className="btn btn-ghost btn-sm" onClick={() => setShowLog((v) => !v)}>Log</button>
+        {isHostNow && game.status === "active" && <button className="btn btn-ghost btn-sm" aria-label={paused ? "Resume game" : "Pause game"} onClick={() => request(paused ? "resume_game" : "pause_game").catch((e) => useGameStore.getState().toast(e?.message || "Could not pause", "bad"))}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}</button>}
+        {coarse && <button className="btn btn-ghost btn-sm" aria-label="Hold-to-draw" title={safeDraw ? "Hold-to-draw is ON" : "Hold-to-draw is OFF"} onClick={() => { localStorage.setItem("ek_safedraw", safeDraw ? "0" : "1"); setSafeDraw(!safeDraw); }}>{safeDraw ? <ShieldCheck className="h-4 w-4" /> : <ShieldOff className="h-4 w-4 opacity-50" />}</button>}
         <button className={`btn btn-ghost btn-sm ${musicOn ? "" : "opacity-40"}`} aria-label={musicOn ? "Turn music off" : "Turn music on"} onClick={() => { setMusicOn(!musicOn); setMusicState(!musicOn); }}><Music className="h-4 w-4" /></button>
         <button className="btn btn-ghost btn-sm" onClick={() => { setMuted(!muted); setMutedState(!muted); }} aria-label="toggle sound">{muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}</button>
       </div>
@@ -280,7 +317,7 @@ export default function GameTable() {
 
       {/* opponents around the top of the table */}
       {opponents.map((p, i) => (
-        <Opponent key={p.id} p={p} game={game} style={seats[i]} small={compact}
+        <Opponent key={p.id} p={p} game={game} style={seats[i]} small={compact} ring={ringPct(p.id)} danger={alertNow?.fromId === p.id}
           targetable={needsTarget && ((picker.kind === "dead") === !p.alive)} onPick={pickTarget} />
       ))}
 
@@ -288,12 +325,15 @@ export default function GameTable() {
       <div className={`absolute left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center ${lowH ? "top-[47%] gap-2" : compact ? "top-[44%] gap-2" : "top-[45%] gap-5"}`}>
         <ChanceMeter pct={pct} small={compact} />
         <div className="flex flex-col items-center">
-          <button type="button" disabled={!drawable} onClick={() => gameAction("draw_card")} aria-label="Draw a card"
-            className={`relative rounded-2xl transition ${drawable ? "anim-turn cursor-pointer hover:scale-105" : "cursor-default"}`}>
+          <button type="button" disabled={!drawable} aria-label="Draw a card"
+            onClick={() => { if (!holdToDraw) gameAction("draw_card"); }}
+            onPointerDown={() => holdToDraw && startHold()} onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold} onContextMenu={(e) => e.preventDefault()}
+            className={`relative touch-none rounded-2xl transition ${drawable ? "anim-turn cursor-pointer hover:scale-105" : "cursor-default"} ${holding ? "scale-95" : ""}`}>
+            {holding && <span className="absolute inset-x-1 bottom-1 z-10 h-2 overflow-hidden rounded-full bg-black/60"><span className="hold-fill block h-full bg-sun" /></span>}
             <CardBack size={pileSize} />
             {shuffling && <><CardBack size={pileSize} className="anim-riffle-l pointer-events-none !absolute inset-0" /><CardBack size={pileSize} className="anim-riffle-r pointer-events-none !absolute inset-0" /></>}
           </button>
-          <span className="mt-1 whitespace-nowrap rounded bg-black/70 px-2 text-[11px] font-black">{game.deckCount} CARDS LEFT</span>
+          <span className="mt-1 whitespace-nowrap rounded bg-black/70 px-2 text-[11px] font-black">{drawable && holdToDraw ? "HOLD TO DRAW" : `${game.deckCount} CARDS LEFT`}</span>
           {peek && !showPeek && <button className="mt-1 inline-flex items-center gap-1 rounded-full bg-violet-700 px-2 py-0.5 text-[11px] font-black" onClick={() => setPeekSeen(-1)}><Eye className="h-3.5 w-3.5" /> Top {peek.cards.length}</button>}
         </div>
         <div className="flex flex-col items-center">
@@ -310,16 +350,26 @@ export default function GameTable() {
       <div className="absolute left-1/2 top-[26%] z-30 w-[min(560px,80vw)] -translate-x-1/2 space-y-1.5">
         <NopeBar game={game} hand={hand} myId={myId} registry={registry} />
         {game.prompt && !game.prompt.yours && <div className="rounded-2xl bg-black/70 px-3 py-2 text-center text-sm font-bold">{game.prompt.label}</div>}
+        {offline.map((p) => {
+          const v = removeVotes[p.id];
+          return (
+            <div key={p.id} className="flex items-center justify-between gap-2 rounded-2xl bg-black/75 px-3 py-1 text-xs font-bold sm:text-sm">
+              <span className="min-w-0 truncate">{p.name} is offline{v ? ` · ${v.votes}/${v.need} votes` : ""}</span>
+              <button className="btn btn-danger btn-sm shrink-0" onClick={() => request("vote_remove", { playerId: p.id }).catch((e) => useGameStore.getState().toast(e?.message || "Could not vote", "bad"))}><UserX className="mr-1 inline h-4 w-4" />{isHostNow ? "Remove" : "Vote out"}</button>
+            </div>
+          );
+        })}
         {game.topFaceUp && <div className="anim-pop rounded-full bg-violet-700 px-3 py-1 text-center text-xs font-black">Top card is the face-up Imploding Kitten!</div>}
       </div>
 
       {/* me: avatar + emotes (bottom-left) */}
-      <MySeat me={me} handCount={hand.length} small={compact} />
+      <MySeat me={me} handCount={hand.length} small={compact} ring={ringPct(myId)} />
 
       {/* actions (bottom-right) */}
-      <div className="absolute bottom-2 right-2 z-40 flex flex-col items-end gap-1.5">
+      <div className="absolute right-2 top-[56%] z-50 flex -translate-y-1/2 flex-col items-end gap-1.5">
         {!plan.valid && sel.length > 0 && <span className="max-w-52 rounded-lg bg-black/70 px-2 py-1 text-right text-[11px] font-bold">{plan.hint}</span>}
         <div className="flex gap-1.5">
+          {hand.length > 1 && <button className="btn btn-ghost btn-sm" title="Sort your hand" aria-label="Sort your hand" onClick={sortHand}><ArrowDownAZ className="h-4 w-4" /></button>}
           {hand.length > 1 && <button className="btn btn-ghost btn-sm" title="Mix up your hand" aria-label="Mix up your hand" onClick={() => mixHand(hand)}><Shuffle className="h-4 w-4" /></button>}
           {sel.length > 0 && <button className="btn btn-ghost btn-sm" aria-label="View selected card" onClick={() => { const c = hand.find((x) => x.id === sel[sel.length - 1]); if (c) setPreview(c.type); }}><Eye className="h-4 w-4" /></button>}
           {sel.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => setSel([])}>Clear</button>}
@@ -328,12 +378,33 @@ export default function GameTable() {
       </div>
 
       {/* hand: fanned, half off the bottom edge */}
-      <div className={`absolute inset-x-0 bottom-0 z-20 mx-auto max-w-6xl ${portraitPhone ? "translate-y-[30%] px-14" : compact ? "translate-y-[30%] px-28" : "translate-y-[26%] px-32"}`}>
+      <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 mx-auto max-w-6xl ${portraitPhone ? "translate-y-[30%] px-14" : compact ? "translate-y-[30%] px-28" : "translate-y-[26%] px-32"}`}>
         {hand.length === 0
           ? <p className="mb-[12%] text-center text-sm font-bold text-white/80">{me?.alive ? "Your hand is empty. Draw a card!" : "You are out – watch the chaos unfold."}</p>
           : <Hand hand={hand} sel={sel} onToggle={toggle} onPreview={setPreview} size={compact ? "md" : "lg"} fan />}
       </div>
 
+      {guide && <CardGuide types={game.cardTypes} registry={registry} onClose={() => setGuide(false)} />}
+      {alertNow && (
+        <div className="pointer-events-none fixed inset-x-0 top-[30%] z-[85] flex justify-center px-3">
+          <div className="anim-shake flex items-center gap-3 rounded-3xl border-4 border-[#2a1a0e] bg-red-600 px-6 py-4 text-center text-white shadow-2xl">
+            <span className="text-2xl font-black sm:text-4xl">{alertNow.who} {alertNow.text}</span>
+          </div>
+        </div>
+      )}
+      {paused && (
+        <div className="fixed inset-0 z-[95] grid place-items-center bg-black/70 backdrop-blur-sm">
+          <div className="anim-pop mx-4 rounded-3xl border-4 border-[#2a1a0e] bg-[#fff3c4] p-6 text-center text-[#2a1a0e] shadow-2xl">
+            <Pause className="mx-auto h-12 w-12" />
+            <h2 className="mt-2 text-3xl font-black">PAUSED</h2>
+            <p className="mt-1 text-sm font-bold">{paused.byName} paused the game.</p>
+            <PauseClock at={paused.autoAt} />
+            {isHostNow
+              ? <button className="btn btn-primary mt-4 w-full" onClick={() => request("resume_game").catch(() => {})}><Play className="mr-1 inline h-4 w-4" /> Resume</button>
+              : <p className="mt-3 text-xs font-semibold opacity-70">Waiting for the host to resume…</p>}
+          </div>
+        </div>
+      )}
       {showPeek && (
         <Modal title={`Top ${peek.cards.length} cards of the draw pile`} wide onClose={() => setPeekSeen(peek.at)}>
           <p className="mb-2 text-xs text-white/70">Left is the next card drawn. Tap a card to read it.</p>
@@ -448,7 +519,7 @@ function GameOver({ game, room, myId, onLeave }) {
         </div>
       )}
       <div className="mt-4 grid gap-2">
-        {isHost ? <button className="btn btn-primary" onClick={() => request("return_to_lobby").catch(() => {})}>Back to lobby (play again)</button> : <p className="text-center text-xs text-white/60">Waiting for the host to start another round…</p>}
+        {isHost ? <div className="grid gap-2"><button className="btn btn-primary" onClick={() => request("rematch").catch((e) => useGameStore.getState().toast(e?.message || "Could not start a rematch", "bad"))}>Rematch (same players)</button><button className="btn btn-ghost" onClick={() => request("return_to_lobby").catch(() => {})}>Back to lobby</button></div> : <p className="text-center text-xs text-white/60">Waiting for the host to start another round…</p>}
         <a className="btn btn-ghost" href="/history">Game history</a>
         <button className="btn btn-ghost" onClick={onLeave}>Leave room</button>
       </div>

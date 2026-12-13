@@ -164,3 +164,6 @@ select.input option { color: #111; }
 .fan-slot:hover { z-index: 25; }
 .fan .card.selected { transform: translateY(-34%) scale(1.05); }
 @media (hover: hover) { .fan .fan-slot:hover .card:not(.selected) { transform: translateY(-14%); } }
+
+@keyframes hold-fill { from { width: 0; } to { width: 100%; } }
+.hold-fill { animation: hold-fill .45s linear forwards; }

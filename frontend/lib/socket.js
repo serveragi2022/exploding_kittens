@@ -131,8 +131,17 @@ function wire(s) {
     const p = st().game?.players?.find((x) => x.id === d.playerId);
     const names = (d.cards || []).map((c) => cardName(c)).join(" + ");
     const as = d.asCard ? ` as ${cardName(d.asCard)}` : "";
-    st().addFx("played", { who: p?.name || "Someone", text: `${names}${as}`, card: d.asCard || d.cards?.[0] }, 1800);
+    const g = st().game, me = st().session?.playerId;
+    const tgt = d.targetId ? g?.players?.find((x) => x.id === d.targetId) : null;
+    st().addFx("played", { who: p?.name || "Someone", text: `${names}${as}`, card: d.asCard || d.cards?.[0], to: tgt && tgt.id !== d.playerId ? (tgt.id === me ? "YOU" : tgt.name) : null }, 2400);
+    if (d.targetId && d.targetId === me && d.playerId !== me) {
+      const k = d.asCard || d.cards?.[0];
+      const what = (d.cards?.length || 0) > 1 ? ["is STEALING from you!", "steal"] : k === "favor" ? ["wants a FAVOR from you!", "favor"] : k === "targeted_attack" ? ["is ATTACKING you!", "attack"] : [`played ${cardName(k)} on you!`, "other"];
+      st().showAlert({ who: p?.name || "Someone", fromId: d.playerId, text: what[0], kind: what[1] });
+      sfx.alert(); try { navigator.vibrate?.([220, 90, 220]); } catch {}
+    }
   });
+  s.on("remove_vote", (d) => { st().setRemoveVote(d.targetId, { votes: d.votes, need: d.need }); });
   s.on("emote", (d) => { if (d && d.playerId && d.emote) { st().showEmote(d.playerId, d.emote); sfx.emote(); } });
   s.on("deck_shuffled", () => { st().addFx("shuffle", {}, 1400); sfx.shuffle?.(); });
   s.on("card_lost", (d) => {

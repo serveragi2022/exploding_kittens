@@ -22,6 +22,7 @@ export default function Lobby() {
   const [draft, setDraft] = useState(room.settings);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [kickAsk, setKickAsk] = useState(null);
+  const [qr, setQr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pw, setPw] = useState("");
   const timer = useRef(null);
@@ -59,6 +60,7 @@ export default function Lobby() {
           <div className="flex flex-col gap-1.5">
             <button className="btn btn-yellow btn-sm" onClick={() => copy(invite, "Invite link copied!")}>Copy invite link</button>
             <button className="btn btn-ghost btn-sm" onClick={() => copy(room.code, "Room code copied")}>Copy code</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => setQr(true)}>QR code</button>
           </div>
         </div>
       </header>
@@ -75,13 +77,14 @@ export default function Lobby() {
               <li key={p.id} className={`flex items-center gap-3 rounded-2xl border-2 px-3 py-2 ${p.id === myId ? "border-sun/60 bg-sun/10" : "border-white/10 bg-black/20"} ${p.connected ? "" : "opacity-50"}`}>
                 <Avatar id={p.avatar} className="h-8 w-8" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 font-black"><span className="truncate">{p.nickname}</span>{p.isHost && <Badge color="bg-sun text-black">Host</Badge>}{p.id === myId && <Badge>You</Badge>}</div>
-                  <div className="text-xs font-bold text-white/60">{!p.connected ? "Disconnected" : p.isReady ? "Ready" : "Not ready"}</div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-black"><span className="truncate">{p.nickname}</span>{p.isHost && <Badge color="bg-sun text-black">Host</Badge>}{p.id === myId && <Badge>You</Badge>}{p.isBot && <Badge color="bg-sky text-black">Bot</Badge>}</div>
+                  <div className="text-xs font-bold text-white/60">{p.isBot ? "Always ready" : !p.connected ? "Disconnected" : p.isReady ? "Ready" : "Not ready"}</div>
                 </div>
-                {isHost && p.id !== myId && <button className="btn btn-danger btn-sm" onClick={() => setKickAsk(p)}>Kick</button>}
+                {isHost && p.id !== myId && <button className="btn btn-danger btn-sm" onClick={() => (p.isBot ? act("kick_player", { playerId: p.id }) : setKickAsk(p))}>{p.isBot ? "Remove" : "Kick"}</button>}
               </li>
             ))}
           </ul>
+            {isHost && room.players.length < room.maxPlayers && <button className="btn btn-ghost mt-3 w-full" onClick={() => act("add_bot")}>+ Add a bot player</button>}
           <div className="mt-4 grid gap-2">
             {!isHost && <button className={`btn text-lg ${me?.isReady ? "btn-ghost" : "btn-mint"}`} onClick={() => act("player_ready", { ready: !me?.isReady })}>{me?.isReady ? "Not ready" : "I'm ready!"}</button>}
             <button className="btn btn-ghost btn-sm" onClick={() => setAvatarOpen((v) => !v)}>Change avatar</button>
@@ -115,11 +118,27 @@ export default function Lobby() {
         </section>
       </div>
 
+      {qr && <QrModal url={invite} code={room.code} onClose={() => setQr(false)} />}
       {kickAsk && (
         <Modal title={`Kick ${kickAsk.nickname}?`} onClose={() => setKickAsk(null)}>
           <div className="grid grid-cols-2 gap-2"><button className="btn btn-ghost" onClick={() => setKickAsk(null)}>Cancel</button><button className="btn btn-danger" onClick={() => { act("kick_player", { playerId: kickAsk.id }); setKickAsk(null); }}>Kick</button></div>
         </Modal>
       )}
     </main>
+  );
+}
+
+function QrModal({ url, code, onClose }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => { import("qrcode").then((m) => (m.default || m).toDataURL(url, { margin: 1, width: 320, color: { dark: "#2a1a0e", light: "#ffffff" } })).then(setSrc).catch(() => {}); }, [url]);
+  return (
+    <Modal title="Scan to join" onClose={onClose}>
+      <div className="flex flex-col items-center gap-3">
+        {src ? <img src={src} alt={`QR code to join room ${code}`} className="h-64 w-64 rounded-2xl bg-white p-2" /> : <div className="h-64 w-64 animate-pulse rounded-2xl bg-white/10" />}
+        <div className="text-3xl font-black tracking-[.3em] text-sun">{code}</div>
+        <p className="text-center text-xs text-white/60">Point a phone camera at the code, or open the invite link.</p>
+        <button className="btn btn-primary w-full" onClick={onClose}>Close</button>
+      </div>
+    </Modal>
   );
 }

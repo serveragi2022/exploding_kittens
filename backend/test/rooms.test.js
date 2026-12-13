@@ -228,3 +228,45 @@ test('game over stores history; host can return everyone to the lobby', async ()
   await m.returnToLobby(room, host.id);
   assert.equal(room.status, 'waiting'); assert.equal(room.game, null);
 });
+
+test('bots: host adds bots, they play their own turns, game finishes, host can rematch', async () => {
+  const m = new RoomManager({ repo: fakeRepo(), config: { ...cfg, BOT_DELAY_MS: 1 } });
+  const { room, player: host } = await m.createRoom({ nickname: 'Host', avatar: 'cat', maxPlayers: 6, roomName: 'Bots' });
+  await m.addBot(room, host.id); await m.addBot(room, host.id);
+  assert.equal(m.playerList(room).filter((p) => p.isBot).length, 2);
+  await assert.rejects(m.addBot(room, 'someone-else'), /host/i);
+  await m.startGame(room, host.id);
+  const g = room.game;
+  const until = Date.now() + 8000;
+  while (g.status === 'active' && Date.now() < until) {
+    if (g.turn && g.turn.playerId === host.id && !g.window && !g.prompt && !g.turn.pending) m.gameAction(room, host.id, { type: 'draw_card' });
+    else if (g.prompt && g.prompt.playerId === host.id) { engine.autoResolve(g, Date.now()); m.afterGameChange(room); }
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  assert.equal(g.status, 'ended', 'game with bots reaches a winner');
+  assert.ok(g.log.some((l) => /Bot /.test(l.text || l.msg || '')), 'bots acted');
+  await m.rematch(room, host.id);
+  assert.equal(room.status, 'playing');
+  assert.notEqual(room.game.id, g.id);
+  clearTimeout(room.timers.tick); clearTimeout(room.timers.bot);
+});
+
+test('offline players can be voted out (majority) or removed by the host', async () => {
+  const m = new RoomManager({ repo: fakeRepo(), config: { ...cfg, RECONNECT_GRACE_MS: 60000 } });
+  const { room, player: host } = await m.createRoom({ nickname: 'Host', avatar: 'cat', maxPlayers: 6, roomName: 'Votes' });
+  const mk = async (n) => { const j = await m.joinRoom({ roomCode: room.code, nickname: n }); j.player.isReady = true; return j.player; };
+  const a = await mk('A'), b = await mk('B'), c = await mk('C');
+  room.players.get(host.id).connected = true;
+  await m.startGame(room, host.id);
+  m.markDisconnected(room, c);
+  await assert.rejects(m.voteRemove(room, host.id, a.id), /not offline/);
+  await m.voteRemove(room, a.id, c.id); // 1 vote, 2 needed (3 humans online)
+  assert.equal(room.game.players[c.id].alive, true);
+  await m.voteRemove(room, b.id, c.id); // majority reached
+  assert.equal(room.game.players[c.id].alive, false);
+  // the host can remove an offline player immediately
+  m.markDisconnected(room, b);
+  await m.voteRemove(room, host.id, b.id);
+  assert.equal(room.game.players[b.id].alive, false);
+  clearTimeout(room.timers.tick); clearTimeout(room.timers.bot);
+});

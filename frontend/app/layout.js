@@ -1,3 +1,4 @@
+import PwaRegister from "../components/PwaRegister";
 import "./globals.css";
 
 export const metadata = {
@@ -9,7 +10,8 @@ export const viewport = { themeColor: "#1a1038", width: "device-width", initialS
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <PwaRegister />{children}</body>
     </html>
   );
 }

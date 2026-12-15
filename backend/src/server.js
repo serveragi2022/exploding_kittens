@@ -66,6 +66,12 @@ async function start(opts = {}) {
   janitor.unref();
 
   await new Promise((resolve) => server.listen(port, '0.0.0.0', resolve));
+  // Render's free tier sleeps after ~15 min without inbound traffic. While a game is being played, ping ourselves so
+  // it stays awake; with no live game we stop, so the free instance hours are not wasted.
+  if (process.env.RENDER_EXTERNAL_URL && process.env.KEEP_ALIVE !== '0' && typeof fetch === 'function') {
+    const url = process.env.RENDER_EXTERNAL_URL.replace(/\/$/, '') + '/health';
+    setInterval(() => { if (manager.hasLiveGames()) fetch(url).catch(() => {}); }, 9 * 60 * 1000).unref();
+  }
   console.log(`[server] listening on :${port} (${config.NODE_ENV}${embedded ? ', embedded' : ''})`);
 
   let closing = false;

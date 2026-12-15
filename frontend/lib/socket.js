@@ -3,6 +3,7 @@ import { io } from "socket.io-client";
 import { BACKEND_URL } from "./config";
 import { useGameStore } from "../store/useGameStore";
 import { clearSession, loadSession, saveSession } from "./session";
+import { flyPlayed, flySeatToSeat, flyDraw } from "./fly";
 import { sfx } from "./sound";
 
 let socket = null;
@@ -83,7 +84,16 @@ export async function reconnectSaved(code) {
     return false;
   }
 }
+/** Watch a running game without a seat (public information only). */
+export async function watchRoom({ roomCode, password }) {
+  const res = await request("watch_room", { roomCode, password });
+  st().setSession({ playerId: "spectator", roomCode: res.roomCode, spectator: true, password });
+  st().setRoom(res.room);
+  st().setGame(res.game);
+  return res;
+}
 export async function leaveRoom() {
+  if (st().session?.spectator) { st().resetRoom(); try { getSocket().disconnect(); } catch {} return; }
   const code = st().session?.roomCode;
   try { await request("leave_room"); } catch {}
   if (code) clearSession(code);
@@ -97,6 +107,7 @@ function wire(s) {
     st().setConnected(true);
     // automatic resume after a network drop / free-tier sleep
     const sess = st().session;
+    if (sess && sess.spectator) { await watchRoom({ roomCode: sess.roomCode, password: sess.password }).catch(() => {}); return; }
     if (sess) {
       const ok = await reconnectSaved(sess.roomCode);
       if (!ok) { st().toast("Your seat could not be restored.", "error"); }
@@ -115,6 +126,10 @@ function wire(s) {
     const prev = st().game;
     st().setGame(g);
     const me = st().session?.playerId;
+    // someone drew a card: deck → their seat
+    if (prev && g.status === "active" && prev.deckCount - g.deckCount === 1) {
+      for (const p of g.players) { const o = prev.players.find((x) => x.id === p.id); if (o && p.handCount - o.handCount === 1) flyDraw(p.id); }
+    }
     if (g.turn && me && g.turn.playerId === me && (!prev || prev.turn?.playerId !== me) && g.status === "active") sfx.turn();
     if (prev && prev.window == null && g.window) sfx.nope();
   });
@@ -128,6 +143,7 @@ function wire(s) {
   s.on("turn_changed", () => {});
   s.on("card_played", (d) => {
     sfx.play(); setTimeout(() => sfx.card(d.asCard || d.cards?.[0]), 90);
+    flyPlayed(d);
     const p = st().game?.players?.find((x) => x.id === d.playerId);
     const names = (d.cards || []).map((c) => cardName(c)).join(" + ");
     const as = d.asCard ? ` as ${cardName(d.asCard)}` : "";
@@ -142,6 +158,7 @@ function wire(s) {
     }
   });
   s.on("remove_vote", (d) => { st().setRemoveVote(d.targetId, { votes: d.votes, need: d.need }); });
+  s.on("card_stolen", (d) => flySeatToSeat(d.from, d.to));
   s.on("emote", (d) => { if (d && d.playerId && d.emote) { st().showEmote(d.playerId, d.emote); sfx.emote(); } });
   s.on("deck_shuffled", () => { st().addFx("shuffle", {}, 1400); sfx.shuffle?.(); });
   s.on("card_lost", (d) => {

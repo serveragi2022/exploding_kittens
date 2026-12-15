@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { AvatarPicker, Field } from "./ui";
 import { AVATARS } from "../lib/config";
 import { api } from "../lib/api";
-import { joinRoom } from "../lib/socket";
+import { joinRoom, watchRoom } from "../lib/socket";
 import { loadProfile, saveProfile } from "../lib/session";
 
 export default function JoinForm({ code: fixedCode, onJoined, showPublic }) {
@@ -55,6 +55,9 @@ export default function JoinForm({ code: fixedCode, onJoined, showPublic }) {
         <Field label={info?.hasPassword ? "Room password (required)" : "Room password (if the room has one)"}>
           <input className="input" type="password" maxLength={40} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
         </Field>
+      )}
+      {(error === "This game has already started." || (info && info.status && info.status !== "waiting")) && code.length === 6 && (
+        <button type="button" className="btn btn-ghost w-full" disabled={busy} onClick={async () => { setBusy(true); try { await watchRoom({ roomCode: code, password }); onJoined && onJoined(code); } catch (err) { setError(err.message); } finally { setBusy(false); } }}>Watch the game as a spectator</button>
       )}
       {error && <p role="alert" className="rounded-xl bg-red-500/25 p-2 text-sm font-bold">{error}</p>}
       <button className="btn btn-primary w-full text-lg" disabled={busy || code.length !== 6 || !nickname.trim()}>{busy ? "Joining…" : "Join the chaos"}</button>

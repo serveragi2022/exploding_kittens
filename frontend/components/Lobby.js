@@ -23,6 +23,7 @@ export default function Lobby() {
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [kickAsk, setKickAsk] = useState(null);
   const [qr, setQr] = useState(false);
+  const [botLevel, setBotLevel] = useState("normal");
   const [busy, setBusy] = useState(false);
   const [pw, setPw] = useState("");
   const timer = useRef(null);
@@ -77,14 +78,19 @@ export default function Lobby() {
               <li key={p.id} className={`flex items-center gap-3 rounded-2xl border-2 px-3 py-2 ${p.id === myId ? "border-sun/60 bg-sun/10" : "border-white/10 bg-black/20"} ${p.connected ? "" : "opacity-50"}`}>
                 <Avatar id={p.avatar} className="h-8 w-8" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 font-black"><span className="truncate">{p.nickname}</span>{p.isHost && <Badge color="bg-sun text-black">Host</Badge>}{p.id === myId && <Badge>You</Badge>}{p.isBot && <Badge color="bg-sky text-black">Bot</Badge>}</div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-black"><span className="truncate">{p.nickname}</span>{p.isHost && <Badge color="bg-sun text-black">Host</Badge>}{p.id === myId && <Badge>You</Badge>}{p.isBot && <Badge color="bg-sky text-black">Bot · {p.botLevel || "normal"}</Badge>}</div>
                   <div className="text-xs font-bold text-white/60">{p.isBot ? "Always ready" : !p.connected ? "Disconnected" : p.isReady ? "Ready" : "Not ready"}</div>
                 </div>
                 {isHost && p.id !== myId && <button className="btn btn-danger btn-sm" onClick={() => (p.isBot ? act("kick_player", { playerId: p.id }) : setKickAsk(p))}>{p.isBot ? "Remove" : "Kick"}</button>}
               </li>
             ))}
           </ul>
-            {isHost && room.players.length < room.maxPlayers && <button className="btn btn-ghost mt-3 w-full" onClick={() => act("add_bot")}>+ Add a bot player</button>}
+            {isHost && room.players.length < room.maxPlayers && <div className="mt-3 flex gap-2">
+              <select className="input !w-auto" value={botLevel} onChange={(e) => setBotLevel(e.target.value)} aria-label="Bot level">
+                <option value="easy">Easy bot</option><option value="normal">Normal bot</option><option value="smart">Smart bot</option>
+              </select>
+              <button className="btn btn-ghost flex-1" onClick={() => act("add_bot", { level: botLevel })}>+ Add a bot player</button>
+            </div>}
           <div className="mt-4 grid gap-2">
             {!isHost && <button className={`btn text-lg ${me?.isReady ? "btn-ghost" : "btn-mint"}`} onClick={() => act("player_ready", { ready: !me?.isReady })}>{me?.isReady ? "Not ready" : "I'm ready!"}</button>}
             <button className="btn btn-ghost btn-sm" onClick={() => setAvatarOpen((v) => !v)}>Change avatar</button>

@@ -34,6 +34,8 @@ export function FxLayer() {
         if (f.type === "boom") return (
           <div key={f.id} className="absolute inset-0 flex items-center justify-center anim-shake">
             <div className="anim-flash absolute inset-0 bg-gradient-to-br from-red-600 via-orange-500 to-yellow-300" />
+            <div className="boom-ring" /><div className="boom-ring r2" />
+            {Array.from({ length: 16 }, (_, i) => <span key={i} className="boom-particle" style={{ "--a": `${(i * 360) / 16}deg`, "--d": `${28 + (i % 3) * 14}vmin`, animationDelay: `${(i % 4) * 30}ms` }} />)}
             <Bomb className="anim-boom h-[28vmin] w-[28vmin] text-white drop-shadow-xl" strokeWidth={1.5} />
             <div className="anim-pop absolute bottom-[22%] rounded-3xl bg-black/70 px-6 py-3 text-center text-2xl font-black text-sun sm:text-4xl">
               {f.kind === "devilcat" ? "DEVILCAT!" : f.kind === "barking_kitten" ? "BARKING KITTENS!" : f.kind === "imploding_kitten" ? "IMPLODING KITTEN!" : "EXPLODING KITTEN!"}

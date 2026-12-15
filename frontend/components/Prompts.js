@@ -24,6 +24,7 @@ function Explosion({ pr }) {
   const [confirm, setConfirm] = useState(false);
   const [t1, t2] = TITLES[pr.source] || TITLES.draw;
   const o = pr.options || {};
+  const left = useCountdown(pr.expiresAt);
   if (!o.defuse && !o.zombie && !o.hold) return (
     <div className="pointer-events-none fixed inset-x-0 top-[24%] z-[75] flex justify-center px-4">
       <div className="anim-shake rounded-2xl border-4 border-[#2a1a0e] bg-red-600 px-5 py-3 text-center font-black text-white shadow-2xl">
@@ -33,6 +34,7 @@ function Explosion({ pr }) {
   );
   return (
     <Modal title={t1} z={75}>
+      {left != null && <div className="mb-3 h-3 overflow-hidden rounded-full bg-black/50"><div className={`h-full rounded-full transition-[width] duration-1000 ease-linear ${left < 6 ? "bg-red-500" : "bg-orange-400"}`} style={{ width: `${Math.min(100, (left / 15) * 100)}%` }} /></div>}
       <div className="flex justify-center"><CardFace type={pr.card.type} size="md" className="anim-shake" /></div>
       <p className="mt-3 text-center text-sm font-semibold text-white/80">{t2}</p>
       <div className="mt-1 text-center"><Timer at={pr.expiresAt} /></div>

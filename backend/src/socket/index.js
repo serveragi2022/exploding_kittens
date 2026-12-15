@@ -79,7 +79,8 @@ function registerSockets(io, manager) {
     on('start_game', async (d, room) => { await manager.startGame(room, socket.data.playerId); });
     on('return_to_lobby', async (d, room) => { await manager.returnToLobby(room, socket.data.playerId); });
 
-    on('add_bot', async (d, room) => { await manager.addBot(room, socket.data.playerId); });
+    on('watch_room', async (d) => manager.watchRoom({ roomCode: normalizeCode(d.roomCode), password: d.password }, socket), { session: false, limiter: joinLimit });
+    on('add_bot', async (d, room) => { await manager.addBot(room, socket.data.playerId, String((d && d.level) || 'normal')); });
     on('rematch', async (d, room) => { await manager.rematch(room, socket.data.playerId); });
     on('vote_remove', async (d, room) => { await manager.voteRemove(room, socket.data.playerId, String((d && d.playerId) || '')); });
     on('pause_game', async (d, room) => { manager.pauseGame(room, socket.data.playerId, true); });

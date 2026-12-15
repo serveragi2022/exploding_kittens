@@ -146,7 +146,7 @@ select.input option { color: #111; }
 .anim-riffle-r { animation: riffle-r .45s ease-in-out 3; }
 
 /* ---------- kitchen table scene ---------- */
-.kitchen-bg { background:
+.scene-kitchen { background:
   repeating-linear-gradient(90deg, rgba(0,0,0,.18) 0 3px, transparent 3px 140px),
   repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 40px, rgba(0,0,0,.04) 40px 70px, transparent 70px 140px),
   linear-gradient(#8a5a33, #6e4424); }
@@ -167,3 +167,28 @@ select.input option { color: #111; }
 
 @keyframes hold-fill { from { width: 0; } to { width: 100%; } }
 .hold-fill { animation: hold-fill .45s linear forwards; }
+
+/* game screen: a fixed scene that always matches the visible screen */
+.game-root { position: fixed; inset: 0; width: 100%; height: 100%; }
+html.game-lock, html.game-lock body { overflow: hidden !important; height: 100%; overscroll-behavior: none; touch-action: manipulation; }
+.hdr-group .btn { min-height: 34px; padding: .25rem .55rem; border-bottom-width: 3px; border-radius: 999px; }
+@media (max-width: 520px) { .hdr-group .btn { padding: .25rem .45rem; } }
+
+/* ---------- dramatic explosion ---------- */
+@keyframes screenshake { 0%,100% { transform: translate(0,0) rotate(0); } 10% { transform: translate(-14px,8px) rotate(-1.2deg); } 20% { transform: translate(12px,-10px) rotate(1deg); } 30% { transform: translate(-10px,-6px) rotate(-.8deg); } 45% { transform: translate(9px,7px) rotate(.6deg); } 60% { transform: translate(-6px,4px); } 80% { transform: translate(3px,-2px); } }
+.screenshake { animation: screenshake .8s cubic-bezier(.36,.07,.19,.97) both; }
+@keyframes ring { from { transform: translate(-50%,-50%) scale(.1); opacity: .9; } to { transform: translate(-50%,-50%) scale(5); opacity: 0; } }
+.boom-ring { position: absolute; left: 50%; top: 50%; width: 30vmin; height: 30vmin; border-radius: 50%; border: 1.6vmin solid #fff7c2; animation: ring .9s ease-out forwards; }
+.boom-ring.r2 { border-color: #ff7a1a; animation-delay: .15s; }
+@keyframes pfly { from { transform: rotate(var(--a)) translateX(0) scale(1.2); opacity: 1; } to { transform: rotate(var(--a)) translateX(var(--d)) scale(.2); opacity: 0; } }
+.boom-particle { position: absolute; left: 50%; top: 50%; width: 3vmin; height: 3vmin; margin: -1.5vmin; border-radius: 50%; background: radial-gradient(#fff, #ffd23f 50%, #ff5a1f); animation: pfly 1s ease-out forwards; }
+@keyframes vignette { 0%,100% { opacity: .35; } 50% { opacity: .9; } }
+.vignette-pulse { background: radial-gradient(ellipse at center, transparent 45%, rgba(220,38,38,.75) 100%); animation: vignette .9s ease-in-out infinite; }
+
+/* ---------- table themes ---------- */
+.scene-garden { background: repeating-linear-gradient(90deg, rgba(0,0,0,.06) 0 22px, transparent 22px 44px), linear-gradient(#58b04a, #3d8a38); }
+.scene-garden .tablecloth { background: linear-gradient(90deg, rgba(60,130,220,.5) 50%, transparent 0) 0 0 / 56px 56px, linear-gradient(rgba(60,130,220,.5) 50%, transparent 0) 0 0 / 56px 56px, #fbfbf5; border-color: #e6efe0; }
+.scene-parol { background: radial-gradient(circle at 20% 10%, rgba(255,210,63,.22), transparent 40%), radial-gradient(circle at 85% 8%, rgba(255,90,90,.2), transparent 38%), linear-gradient(#10224a, #0a1330); }
+.scene-parol .tablecloth { background: repeating-linear-gradient(45deg, rgba(255,210,63,.18) 0 10px, transparent 10px 28px), linear-gradient(#a3202a, #7d1620); border-color: #ffd23f; box-shadow: 0 18px 40px rgba(0,0,0,.55), 0 0 40px rgba(255,210,63,.25); }
+.scene-space { background: radial-gradient(circle at 70% 20%, rgba(138,92,255,.35), transparent 45%), radial-gradient(circle at 20% 80%, rgba(255,90,170,.22), transparent 40%), linear-gradient(#0a0720, #1a1040); }
+.scene-space .tablecloth { background: radial-gradient(circle at 30% 30%, rgba(255,255,255,.12) 0 6%, transparent 7%), radial-gradient(circle at 70% 65%, rgba(0,0,0,.16) 0 9%, transparent 10%), radial-gradient(circle at 55% 25%, rgba(0,0,0,.14) 0 5%, transparent 6%), linear-gradient(#5b3fb5, #3a2680); border-color: #b9a5ff; border-radius: 120px !important; }

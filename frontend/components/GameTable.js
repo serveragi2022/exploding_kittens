@@ -1,6 +1,6 @@
 "use client";
 import { Avatar } from "./Icons";
-import { ArrowDownAZ, CircleHelp, UserX, Pause, Play, ShieldCheck, ShieldOff, Music, Eye, Shuffle, Maximize, Skull, WifiOff, Crown, Dog, Magnet, VolumeX, Volume2, RotateCw, RotateCcw } from "lucide-react";
+import { Palette, Eye as EyeIcon, ArrowDownAZ, CircleHelp, UserX, Pause, Play, ShieldCheck, ShieldOff, Music, Eye, Shuffle, Maximize, Skull, WifiOff, Crown, Dog, Magnet, VolumeX, Volume2, RotateCw, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGameStore } from "../store/useGameStore";
@@ -10,7 +10,8 @@ import { DrawnCard, FxLayer, GameLog, NoticeModal, Toasts } from "./Overlays";
 import { Modal } from "./ui";
 import Hand, { mixHand } from "./Hand";
 import CardGuide from "./CardGuide";
-import { KitchenTable, ChanceMeter, TurnNote } from "./TableDecor";
+import { KitchenTable, ChanceMeter, TurnNote, THEMES } from "./TableDecor";
+import FlyLayer from "./Fly";
 import { CARD_ART } from "../lib/cardArt";
 import { gameAction, leaveRoom, request } from "../lib/socket";
 import { setMuted, isMuted, sfx, music, setMusicOn, isMusicOn } from "../lib/sound";
@@ -80,7 +81,7 @@ function Opponent({ p, game, style, small, targetable, onPick, ring, danger }) {
   const isTurn = game.status === "active" && game.turn?.playerId === p.id;
   const size = small ? "h-11 w-11" : "h-16 w-16";
   return (
-    <button type="button" disabled={!targetable} onClick={() => targetable && onPick(p.id)} style={style}
+    <button type="button" data-seat={p.id} disabled={!targetable} onClick={() => targetable && onPick(p.id)} style={style}
       className={`absolute z-10 flex -translate-x-1/2 flex-col items-center ${!p.alive ? "opacity-60 grayscale" : ""}`}>
       <span className={`name-tag mb-0.5 max-w-28 truncate ${small ? "text-[10px]" : "text-xs"} ${isTurn ? "!bg-sun !text-black" : ""}`}>{p.name}</span>
       <span className={`relative grid ${size} place-items-center rounded-full border-4 bg-[#fdf6e3] ${danger ? "anim-turn !border-red-500 ring-4 ring-red-500/70" : isTurn ? "anim-turn border-sun" : targetable ? "anim-turn border-bubble" : "border-[#2a1a0e]"}`}
@@ -108,7 +109,7 @@ function MySeat({ me, handCount, small, ring }) {
     <div className="absolute bottom-2 left-2 z-40 flex items-end gap-1">
       <div className="relative flex flex-col items-center">
         <span className={`name-tag mb-0.5 ${small ? "text-[10px]" : "text-xs"}`}>{me.name}</span>
-        <span className={`grid place-items-center rounded-full border-4 border-[#2a1a0e] bg-[#fdf6e3] ${small ? "h-12 w-12" : "h-20 w-20"} ${!me.alive ? "grayscale" : ""}`}
+        <span data-seat={me.id} className={`grid place-items-center rounded-full border-4 border-[#2a1a0e] bg-[#fdf6e3] ${small ? "h-12 w-12" : "h-20 w-20"} ${!me.alive ? "grayscale" : ""}`}
           style={ring != null ? { boxShadow: `0 0 0 4px #2a1a0e, 0 0 0 8px ${ring < 0.25 ? "#ef4444" : "#ffd23f"}`, background: `conic-gradient(${ring < 0.25 ? "#ef4444" : "#ffd23f"} ${ring * 360}deg, #fdf6e3 0)` } : undefined}>
           <Avatar id={me.avatar} className={`${small ? "h-8 w-8" : "h-12 w-12"} text-[#2a1a0e]`} />
         </span>
@@ -256,6 +257,14 @@ export default function GameTable() {
 
   const drawable = myTurn && !busy && !game.turn?.pending;
 
+  // lock the page: the table is a fixed full-screen scene, so no scrollbars or pull-to-refresh bounce
+  useEffect(() => { document.documentElement.classList.add("game-lock"); return () => document.documentElement.classList.remove("game-lock"); }, []);
+  const theme = useGameStore((s) => s.theme);
+  const setTheme = useGameStore((s) => s.setTheme);
+  const [themeMenu, setThemeMenu] = useState(false);
+  const spectator = !!useGameStore((s) => s.session?.spectator);
+  const boomNow = useGameStore((s) => s.fx.some((f) => f.type === "boom"));
+  const explodingNow = game.status === "active" && game.prompt?.type === "explosion";
   const alertNow = useGameStore((s) => s.alert);
   const [guide, setGuide] = useState(false);
   const removeVotes = useGameStore((s) => s.removeVotes);
@@ -294,8 +303,10 @@ export default function GameTable() {
   const topDiscard = game.discardTop[game.discardTop.length - 1];
 
   return (
-    <div className="relative h-dvh w-full select-none overflow-hidden">
-      <KitchenTable />
+    <div className={`game-root select-none overflow-hidden ${boomNow ? "screenshake" : ""}`}>
+      <KitchenTable theme={theme} />
+      <FlyLayer />
+      {explodingNow && <div className="vignette-pulse pointer-events-none fixed inset-0 z-[55]" />}
       <Toasts /><FxLayer /><NoticeModal /><DrawnCard />
 
       {/* corners */}
@@ -303,9 +314,17 @@ export default function GameTable() {
         <button className="wood-sign text-xs sm:text-sm" onClick={() => setLeaveAsk(true)}>LEAVE GAME</button>
         <span className="hidden rounded bg-black/40 px-1.5 text-xs font-black text-sun sm:inline">{room?.code}</span>
       </div>
-      <div className="absolute right-2 top-2 z-30 flex items-center gap-1.5">
+      <div className="hdr-group absolute right-2 top-2 z-30 flex items-center gap-1">
         {!connected && <span className="rounded-full bg-red-600 px-2 py-1 text-xs font-black">Reconnecting…</span>}
         <button className="btn btn-ghost btn-sm" aria-label="Full screen, landscape" onClick={goLandscape}><Maximize className="h-4 w-4" /></button>
+        <div className="relative">
+          <button className="btn btn-ghost btn-sm" aria-label="Table theme" onClick={() => setThemeMenu((v) => !v)}><Palette className="h-4 w-4" /></button>
+          {themeMenu && (
+            <div className="anim-pop absolute right-0 top-full z-50 mt-1 w-44 rounded-xl bg-black/85 p-1.5">
+              {THEMES.map(([k, label]) => <button key={k} className={`block w-full rounded-lg px-2 py-1.5 text-left text-sm font-black ${theme === k ? "bg-sun text-black" : "hover:bg-white/15"}`} onClick={() => { setTheme(k); setThemeMenu(false); }}>{label}</button>)}
+            </div>
+          )}
+        </div>
         <button className="btn btn-ghost btn-sm" aria-label="Card guide" onClick={() => setGuide(true)}><CircleHelp className="h-4 w-4" /></button>
         <button className="btn btn-ghost btn-sm" onClick={() => setShowLog((v) => !v)}>Log</button>
         {isHostNow && game.status === "active" && <button className="btn btn-ghost btn-sm" aria-label={paused ? "Resume game" : "Pause game"} onClick={() => request(paused ? "resume_game" : "pause_game").catch((e) => useGameStore.getState().toast(e?.message || "Could not pause", "bad"))}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}</button>}
@@ -328,6 +347,7 @@ export default function GameTable() {
           <button type="button" disabled={!drawable} aria-label="Draw a card"
             onClick={() => { if (!holdToDraw) gameAction("draw_card"); }}
             onPointerDown={() => holdToDraw && startHold()} onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold} onContextMenu={(e) => e.preventDefault()}
+            data-pile="deck"
             className={`relative touch-none rounded-2xl transition ${drawable ? "anim-turn cursor-pointer hover:scale-105" : "cursor-default"} ${holding ? "scale-95" : ""}`}>
             {holding && <span className="absolute inset-x-1 bottom-1 z-10 h-2 overflow-hidden rounded-full bg-black/60"><span className="hold-fill block h-full bg-sun" /></span>}
             <CardBack size={pileSize} />
@@ -336,7 +356,7 @@ export default function GameTable() {
           <span className="mt-1 whitespace-nowrap rounded bg-black/70 px-2 text-[11px] font-black">{drawable && holdToDraw ? "HOLD TO DRAW" : `${game.deckCount} CARDS LEFT`}</span>
           {peek && !showPeek && <button className="mt-1 inline-flex items-center gap-1 rounded-full bg-violet-700 px-2 py-0.5 text-[11px] font-black" onClick={() => setPeekSeen(-1)}><Eye className="h-3.5 w-3.5" /> Top {peek.cards.length}</button>}
         </div>
-        <div className="flex flex-col items-center">
+        <div className="flex flex-col items-center" data-pile="discard">
           {topDiscard ? <CardFace type={topDiscard} size={pileSize} onClick={() => setPreview(topDiscard)} />
             : <div className={`flex items-center justify-center rounded-2xl border-2 border-dashed border-black/30 text-xs text-black/40 ${lowH ? "h-24 w-[68px]" : compact ? "h-[128px] w-[86px]" : "h-[172px] w-[112px]"}`}>discard</div>}
           <span className="mt-1 rounded bg-black/70 px-2 text-[11px] font-black">{game.discardCount} played</span>
@@ -366,7 +386,7 @@ export default function GameTable() {
       <MySeat me={me} handCount={hand.length} small={compact} ring={ringPct(myId)} />
 
       {/* actions (bottom-right) */}
-      <div className="absolute right-2 top-[56%] z-50 flex -translate-y-1/2 flex-col items-end gap-1.5">
+      <div className={`absolute right-2 top-[56%] z-50 flex -translate-y-1/2 flex-col items-end gap-1.5 ${spectator ? "hidden" : ""}`}>
         {!plan.valid && sel.length > 0 && <span className="max-w-52 rounded-lg bg-black/70 px-2 py-1 text-right text-[11px] font-bold">{plan.hint}</span>}
         <div className="flex gap-1.5">
           {hand.length > 1 && <button className="btn btn-ghost btn-sm" title="Sort your hand" aria-label="Sort your hand" onClick={sortHand}><ArrowDownAZ className="h-4 w-4" /></button>}
@@ -378,9 +398,9 @@ export default function GameTable() {
       </div>
 
       {/* hand: fanned, half off the bottom edge */}
-      <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 mx-auto max-w-6xl ${portraitPhone ? "translate-y-[30%] px-14" : compact ? "translate-y-[30%] px-28" : "translate-y-[26%] px-32"}`}>
+      <div data-hand className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 mx-auto max-w-6xl ${portraitPhone ? "translate-y-[30%] px-14" : compact ? "translate-y-[30%] px-28" : "translate-y-[26%] px-32"}`}>
         {hand.length === 0
-          ? <p className="mb-[12%] text-center text-sm font-bold text-white/80">{me?.alive ? "Your hand is empty. Draw a card!" : "You are out – watch the chaos unfold."}</p>
+          ? <p className="mb-[12%] text-center text-sm font-bold text-white/80">{spectator ? "You are watching this game." : me?.alive ? "Your hand is empty. Draw a card!" : "You are out – watch the chaos unfold."}</p>
           : <Hand hand={hand} sel={sel} onToggle={toggle} onPreview={setPreview} size={compact ? "md" : "lg"} fan />}
       </div>
 

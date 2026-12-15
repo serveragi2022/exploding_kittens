@@ -55,7 +55,8 @@ class RoomManager {
     for (const p of players) {
       room.players.set(p.id, {
         id: p.id, nickname: p.nickname, avatar: p.avatar, tokenHash: p.session_token_hash, isHost: p.is_host, isReady: p.is_ready,
-        isBot: p.session_token_hash === 'bot', connected: p.session_token_hash === 'bot', disconnectedAt: p.session_token_hash === 'bot' ? null : this.now(), joinedAt: new Date(p.joined_at).getTime(), sockets: new Set(),
+        isBot: String(p.session_token_hash).startsWith('bot'), botLevel: String(p.session_token_hash).split(':')[1] || 'normal',
+        connected: String(p.session_token_hash).startsWith('bot'), disconnectedAt: String(p.session_token_hash).startsWith('bot') ? null : this.now(), joinedAt: new Date(p.joined_at).getTime(), sockets: new Set(),
       });
     }
     if (engineState && (room.status === 'playing' || room.status === 'ended')) {
@@ -94,7 +95,7 @@ class RoomManager {
   // ------------------------------------------------------------------ views
   playerList(room) {
     return [...room.players.values()].sort((a, b) => a.joinedAt - b.joinedAt).map((p) => ({
-      id: p.id, nickname: p.nickname, avatar: p.avatar, isHost: p.id === room.hostId, isReady: p.isReady, connected: p.connected, isBot: !!p.isBot,
+      id: p.id, nickname: p.nickname, avatar: p.avatar, isHost: p.id === room.hostId, isReady: p.isReady, connected: p.connected, isBot: !!p.isBot, botLevel: p.isBot ? (p.botLevel || 'normal') : undefined,
     }));
   }
   deckPreview(room) {
@@ -135,6 +136,7 @@ class RoomManager {
   }
   broadcastGame(room) {
     if (!room.game || !this.io) return;
+    this.io.to('spec:' + room.code).emit('game_state_updated', engine.viewFor(room.game, null)); // spectators see the public table
     for (const p of room.players.values()) {
       if (p.connected) this.emitPlayer(p.id, 'game_state_updated', engine.viewFor(room.game, p.id));
     }
@@ -502,15 +504,31 @@ class RoomManager {
     return {};
   }
 
+  // ------------------------------------------------------------------ spectators
+  /** Watch a running game without a seat: public information only, no session, no actions. */
+  async watchRoom({ roomCode, password }, socket) {
+    const room = await this.getRoom(roomCode);
+    if (!room) throw new AppError('ROOM_NOT_FOUND', 'Room not found. Check the code and try again.');
+    if (room.passwordHash && !checkPassword(password, room.passwordHash)) throw new AppError('BAD_PASSWORD', 'Invalid room password.');
+    if (!room.game) throw new AppError('NOT_STARTED', 'The game has not started yet. Come back when it begins!');
+    const watching = this.io ? (this.io.sockets.adapter.rooms.get('spec:' + room.code) || new Set()).size : 0;
+    if (watching >= 30) throw new AppError('ROOM_FULL', 'Too many spectators.');
+    socket.join('room:' + room.code);
+    socket.join('spec:' + room.code);
+    socket.data.spectatorOf = room.code;
+    return { roomCode: room.code, room: this.roomView(room), game: engine.viewFor(room.game, null) };
+  }
+
   // ------------------------------------------------------------------ bots
-  async addBot(room, hostId) {
+  async addBot(room, hostId, level = 'normal') {
+    if (!botBrain.LEVELS.includes(level)) level = 'normal';
     this.requireHost(room, hostId);
     this.requireLobby(room);
     if (room.players.size >= room.maxPlayers) throw new AppError('ROOM_FULL', 'The room is full.');
     const taken = new Set([...room.players.values()].map((p) => p.nickname.toLowerCase()));
     const name = NAMES.map((n) => 'Bot ' + n).find((n) => !taken.has(n.toLowerCase())) || 'Bot ' + crypto.randomUUID().slice(0, 4);
     const player = {
-      id: crypto.randomUUID(), nickname: name, avatar: 'bot', tokenHash: 'bot', isHost: false, isReady: true, isBot: true,
+      id: crypto.randomUUID(), nickname: name, avatar: 'bot', tokenHash: 'bot:' + level, isHost: false, isReady: true, isBot: true, botLevel: level,
       connected: true, disconnectedAt: null, joinedAt: this.now(), sockets: new Set(),
     };
     room.players.set(player.id, player);
@@ -519,11 +537,17 @@ class RoomManager {
     this.broadcastRoom(room);
   }
 
+  hasLiveGames() {
+    for (const r of this.rooms.values()) if (r.status === 'playing' && [...r.players.values()].some((p) => p.connected && !p.isBot)) return true;
+    return false;
+  }
+
   /** Bots think for a moment, then act: resolve their own prompts or take their turn. */
   scheduleBot(room) {
     clearTimeout(room.timers.bot);
     const g = room.game;
-    if (!g || g.status !== 'active' || g.paused || g.window) return;
+    if (!g || g.status !== 'active' || g.paused) return;
+    if (g.window) return this.scheduleBotNope(room);
     const botId = g.prompt ? g.prompt.playerId : g.turn && !g.turn.pending ? g.turn.playerId : null;
     const bot = botId && room.players.get(botId);
     if (!bot || !bot.isBot) return;
@@ -531,12 +555,36 @@ class RoomManager {
     room.timers.bot = setTimeout(() => this.botStep(room, botId), base + Math.random() * base);
     room.timers.bot.unref && room.timers.bot.unref();
   }
+  /** Bots may Nope while a window is open (smart bots protect themselves and counter-Nope). */
+  scheduleBotNope(room) {
+    const g = room.game;
+    const wid = g.window.id;
+    const noper = [...room.players.values()].find((p) => p.isBot && botBrain.shouldNope(g, p.id, p.botLevel, () => 0));
+    // eligibility check only; the real dice roll happens when the timer fires
+    if (!noper) return;
+    const base = this.config.BOT_DELAY_MS != null ? this.config.BOT_DELAY_MS : 700;
+    room.timers.botNope = setTimeout(() => {
+      try {
+        const gg = room.game;
+        if (!gg || !gg.window || gg.window.id !== wid || gg.paused) return;
+        const p = [...room.players.values()].find((x) => x.isBot && botBrain.shouldNope(gg, x.id, x.botLevel));
+        if (!p) return;
+        const r = engine.act(gg, p.id, { type: 'nope_action' }, this.now());
+        if (r.ok) { this.touch(room); this.afterGameChange(room); }
+      } catch (e) { console.error('[bot nope]', e); }
+    }, base + Math.random() * base);
+    room.timers.botNope.unref && room.timers.botNope.unref();
+  }
+
   botStep(room, botId) {
     try {
       const g = room.game;
       if (!g || g.status !== 'active' || g.paused || g.window) return;
       if (g.prompt) {
         if (g.prompt.playerId !== botId) return;
+        const level = (room.players.get(botId) || {}).botLevel || 'normal';
+        const pos = g.prompt.type === 'insert' ? botBrain.insertPosition(g, level) : null;
+        if (pos !== null) { const r = engine.act(g, botId, { type: 'insert_explosion', position: pos }, this.now()); if (!r.ok) engine.autoResolve(g, this.now()); this.touch(room); this.afterGameChange(room); return; }
         const mode = g.prompt.type === 'explosion' ? botBrain.explosionMode(engine.viewFor(g, botId).prompt.options, Object.values(g.players).filter((x) => x.alive).length) : null;
         if (mode) { const r = engine.act(g, botId, { type: 'use_defuse', mode }, this.now()); if (!r.ok) engine.autoResolve(g, this.now()); }
         else engine.autoResolve(g, this.now());
@@ -544,7 +592,7 @@ class RoomManager {
         const me = g.players[botId];
         const key = botId + ':' + me.stats.drawn;
         if (!room.botTurn || room.botTurn.key !== key) room.botTurn = { key, n: 0 };
-        const action = botBrain.decide(g, botId, Math.random, room.botTurn.n);
+        const action = botBrain.decide(g, botId, Math.random, room.botTurn.n, (room.players.get(botId) || {}).botLevel || 'normal');
         let res = { ok: false };
         if (action) { room.botTurn.n++; res = engine.act(g, botId, action, this.now()); }
         if (!res.ok) res = engine.act(g, botId, { type: 'draw_card' }, this.now());

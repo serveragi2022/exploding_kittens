@@ -35,6 +35,14 @@ export const useGameStore = create((set, get) => ({
     set((s) => ({ toasts: [...s.toasts.slice(-4), { id, text, kind }] }));
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === "error" ? 5000 : 3200);
   },
+  flies: [],
+  addFly: (f) => {
+    const id = Math.random().toString(36).slice(2);
+    set((s) => ({ flies: [...s.flies.slice(-14), { ...f, id }] }));
+    setTimeout(() => set((s) => ({ flies: s.flies.filter((x) => x.id !== id) })), (f.delay || 0) + f.ms + 150);
+  },
+  theme: typeof window !== "undefined" ? localStorage.getItem("ek_theme") || "kitchen" : "kitchen",
+  setTheme: (t) => { try { localStorage.setItem("ek_theme", t); } catch {} set({ theme: t }); },
   alert: null,
   removeVotes: {},
   setRemoveVote: (id, v) => set((s) => ({ removeVotes: { ...s.removeVotes, [id]: v } })),

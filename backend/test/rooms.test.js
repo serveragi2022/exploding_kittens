@@ -270,3 +270,17 @@ test('offline players can be voted out (majority) or removed by the host', async
   assert.equal(room.game.players[b.id].alive, false);
   clearTimeout(room.timers.tick); clearTimeout(room.timers.bot);
 });
+
+test('spectators get the public table (no hand) and cannot act', async () => {
+  const m = new RoomManager({ repo: fakeRepo(), config: { ...cfg, BOT_DELAY_MS: 1 } });
+  const { room, player: host } = await m.createRoom({ nickname: 'Host', avatar: 'cat', maxPlayers: 4, roomName: 'Watch' });
+  const sock = { id: 's1', data: {}, joined: [], join(r) { this.joined.push(r); }, leave() {}, emit() {} };
+  await assert.rejects(m.watchRoom({ roomCode: room.code }, sock), /not started/i);
+  await m.addBot(room, host.id, 'smart'); await m.startGame(room, host.id);
+  const res = await m.watchRoom({ roomCode: room.code }, sock);
+  assert.equal(res.game.you, null);
+  assert.ok(res.game.players.length === 2 && res.game.deckCount > 0);
+  assert.ok(sock.joined.includes('spec:' + room.code));
+  assert.equal(m.playerList(room).find((p) => p.isBot).botLevel, 'smart');
+  clearTimeout(room.timers.tick); clearTimeout(room.timers.bot); clearTimeout(room.timers.botNope);
+});

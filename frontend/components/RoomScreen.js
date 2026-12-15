@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useGameStore } from "../store/useGameStore";
 import { useRegistry } from "../hooks/useRegistry";
-import { reconnectSaved } from "../lib/socket";
+import { reconnectSaved, leaveRoom } from "../lib/socket";
 import { BombCat, Logo } from "./Art";
 import JoinForm from "./JoinForm";
 import Lobby from "./Lobby";
@@ -68,6 +68,16 @@ export default function RoomScreen() {
   }
   if (!registry) return <main className="flex min-h-dvh items-center justify-center font-black text-sun">Loading card database…</main>;
   if ((room.status === "playing" || room.status === "ended") && game) return <GameTable />;
+  if (room.status === "waiting" && session?.spectator) {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 p-6 text-center">
+        <BombCat className="w-40" />
+        <h1 className="text-2xl font-black text-sun">The game is over</h1>
+        <p className="text-white/70">The players are back in the lobby. You can join the next game from the invite link.</p>
+        <button className="btn btn-primary" onClick={async () => { await leaveRoom(); router.push("/"); }}>Back home</button>
+      </main>
+    );
+  }
   if (room.status === "waiting") return <Lobby />;
   return <main className="flex min-h-dvh items-center justify-center font-black text-sun">Loading game…</main>;
 }

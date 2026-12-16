@@ -368,6 +368,11 @@ export default function GameTable() {
 
       {/* banners float over the top of the table */}
       <div className="absolute left-1/2 top-[26%] z-30 w-[min(560px,80vw)] -translate-x-1/2 space-y-1.5">
+        {alertNow && (
+          <div className="pointer-events-none anim-shake flex justify-center">
+            <span className="rounded-2xl border-4 border-[#2a1a0e] bg-red-600 px-4 py-2 text-center text-base font-black text-white shadow-2xl sm:text-2xl">{alertNow.who} {alertNow.text}</span>
+          </div>
+        )}
         <NopeBar game={game} hand={hand} myId={myId} registry={registry} />
         {game.prompt && !game.prompt.yours && <div className="rounded-2xl bg-black/70 px-3 py-2 text-center text-sm font-bold">{game.prompt.label}</div>}
         {offline.map((p) => {
@@ -405,13 +410,6 @@ export default function GameTable() {
       </div>
 
       {guide && <CardGuide types={game.cardTypes} registry={registry} onClose={() => setGuide(false)} />}
-      {alertNow && (
-        <div className="pointer-events-none fixed inset-x-0 top-[30%] z-[85] flex justify-center px-3">
-          <div className="anim-shake flex items-center gap-3 rounded-3xl border-4 border-[#2a1a0e] bg-red-600 px-6 py-4 text-center text-white shadow-2xl">
-            <span className="text-2xl font-black sm:text-4xl">{alertNow.who} {alertNow.text}</span>
-          </div>
-        </div>
-      )}
       {paused && (
         <div className="fixed inset-0 z-[95] grid place-items-center bg-black/70 backdrop-blur-sm">
           <div className="anim-pop mx-4 rounded-3xl border-4 border-[#2a1a0e] bg-[#fff3c4] p-6 text-center text-[#2a1a0e] shadow-2xl">

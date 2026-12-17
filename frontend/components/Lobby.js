@@ -8,6 +8,7 @@ import SettingsEditor, { DeckSummary } from "./SettingsEditor";
 import { AVATARS } from "../lib/config";
 import { leaveRoom, request } from "../lib/socket";
 import { Toasts } from "./Overlays";
+import RoomTools from "./RoomTools";
 import { BombCat } from "./Art";
 
 export default function Lobby() {
@@ -61,6 +62,7 @@ export default function Lobby() {
           <div className="flex flex-col gap-1.5">
             <button className="btn btn-yellow btn-sm" onClick={() => copy(invite, "Invite link copied!")}>Copy invite link</button>
             <button className="btn btn-ghost btn-sm" onClick={() => copy(room.code, "Room code copied")}>Copy code</button>
+            <RoomTools />
             <button className="btn btn-ghost btn-sm" onClick={() => setQr(true)}>QR code</button>
           </div>
         </div>

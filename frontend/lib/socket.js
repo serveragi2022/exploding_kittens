@@ -94,6 +94,8 @@ export async function watchRoom({ roomCode, password }) {
 }
 export async function leaveRoom() {
   if (st().session?.spectator) { st().resetRoom(); try { getSocket().disconnect(); } catch {} return; }
+  st().clearChat?.();
+  import("./voice").then((v) => v.micOff()).catch(() => {});
   const code = st().session?.roomCode;
   try { await request("leave_room"); } catch {}
   if (code) clearSession(code);

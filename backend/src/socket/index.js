@@ -80,6 +80,10 @@ function registerSockets(io, manager) {
     on('return_to_lobby', async (d, room) => { await manager.returnToLobby(room, socket.data.playerId); });
 
     on('watch_room', async (d) => manager.watchRoom({ roomCode: normalizeCode(d.roomCode), password: d.password }, socket), { session: false, limiter: joinLimit });
+    on('chat', async (d, room) => { manager.sendChat(room, socket.data.playerId, d); });
+    on('voice_join', async (d, room) => { manager.voiceJoin(room, socket.data.playerId); });
+    on('voice_leave', async (d, room) => { manager.voiceLeave(room, socket.data.playerId); });
+    on('voice_signal', async (d, room) => { manager.voiceSignal(room, socket.data.playerId, d); });
     on('add_bot', async (d, room) => { await manager.addBot(room, socket.data.playerId, String((d && d.level) || 'normal')); });
     on('rematch', async (d, room) => { await manager.rematch(room, socket.data.playerId); });
     on('vote_remove', async (d, room) => { await manager.voteRemove(room, socket.data.playerId, String((d && d.playerId) || '')); });

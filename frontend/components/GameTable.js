@@ -12,6 +12,7 @@ import Hand, { mixHand } from "./Hand";
 import CardGuide from "./CardGuide";
 import { KitchenTable, ChanceMeter, TurnNote, THEMES } from "./TableDecor";
 import FlyLayer from "./Fly";
+import RoomTools from "./RoomTools";
 import { CARD_ART } from "../lib/cardArt";
 import { gameAction, leaveRoom, request } from "../lib/socket";
 import { setMuted, isMuted, sfx, music, setMusicOn, isMusicOn } from "../lib/sound";
@@ -78,13 +79,14 @@ function EmoteBubble({ pid, className = "" }) {
 }
 
 function Opponent({ p, game, style, small, targetable, onPick, ring, danger }) {
+  const speaking = useGameStore((s) => !!s.speaking[p.id]);
   const isTurn = game.status === "active" && game.turn?.playerId === p.id;
   const size = small ? "h-11 w-11" : "h-16 w-16";
   return (
     <button type="button" data-seat={p.id} disabled={!targetable} onClick={() => targetable && onPick(p.id)} style={style}
       className={`absolute z-10 flex -translate-x-1/2 flex-col items-center ${!p.alive ? "opacity-60 grayscale" : ""}`}>
       <span className={`name-tag mb-0.5 max-w-28 truncate ${small ? "text-[10px]" : "text-xs"} ${isTurn ? "!bg-sun !text-black" : ""}`}>{p.name}</span>
-      <span className={`relative grid ${size} place-items-center rounded-full border-4 bg-[#fdf6e3] ${danger ? "anim-turn !border-red-500 ring-4 ring-red-500/70" : isTurn ? "anim-turn border-sun" : targetable ? "anim-turn border-bubble" : "border-[#2a1a0e]"}`}
+      <span className={`relative grid ${size} place-items-center rounded-full border-4 bg-[#fdf6e3] ${speaking ? "ring-4 ring-mint" : ""} ${danger ? "anim-turn !border-red-500 ring-4 ring-red-500/70" : isTurn ? "anim-turn border-sun" : targetable ? "anim-turn border-bubble" : "border-[#2a1a0e]"}`}
         style={ring != null ? { boxShadow: `0 0 0 4px #2a1a0e, 0 0 0 8px ${ring < 0.25 ? "#ef4444" : "#ffd23f"}`, background: `conic-gradient(${ring < 0.25 ? "#ef4444" : "#ffd23f"} ${ring * 360}deg, #fdf6e3 0)` } : undefined}>
         <Avatar id={p.avatar} className={small ? "h-7 w-7 text-[#2a1a0e]" : "h-10 w-10 text-[#2a1a0e]"} />
         {!p.alive && <Skull className="absolute -right-1 -top-1 h-5 w-5 rounded-full bg-black/70 p-0.5 text-red-300" />}
@@ -139,7 +141,14 @@ function useMedia(q) {
   return m;
 }
 
+const isIOS = () => typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+const isInstalled = () => typeof window !== "undefined" && (window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true);
+
 async function goLandscape() {
+  if (isIOS() && !isInstalled()) {
+    useGameStore.getState().toast("On iPhone: tap Share → Add to Home Screen, then open the app from its icon for full screen.", "bad");
+    return;
+  }
   try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch {}
   try { await screen.orientation.lock("landscape"); } catch {}
 }
@@ -316,7 +325,7 @@ export default function GameTable() {
       </div>
       <div className="hdr-group absolute right-2 top-2 z-30 flex items-center gap-1">
         {!connected && <span className="rounded-full bg-red-600 px-2 py-1 text-xs font-black">Reconnecting…</span>}
-        <button className="btn btn-ghost btn-sm" aria-label="Full screen, landscape" onClick={goLandscape}><Maximize className="h-4 w-4" /></button>
+        {!(typeof window !== "undefined" && isInstalled()) && <button className="btn btn-ghost btn-sm" aria-label="Full screen, landscape" onClick={goLandscape}><Maximize className="h-4 w-4" /></button>}
         <div className="relative">
           <button className="btn btn-ghost btn-sm" aria-label="Table theme" onClick={() => setThemeMenu((v) => !v)}><Palette className="h-4 w-4" /></button>
           {themeMenu && (
@@ -325,6 +334,7 @@ export default function GameTable() {
             </div>
           )}
         </div>
+        <RoomTools />
         <button className="btn btn-ghost btn-sm" aria-label="Card guide" onClick={() => setGuide(true)}><CircleHelp className="h-4 w-4" /></button>
         <button className="btn btn-ghost btn-sm" onClick={() => setShowLog((v) => !v)}>Log</button>
         {isHostNow && game.status === "active" && <button className="btn btn-ghost btn-sm" aria-label={paused ? "Resume game" : "Pause game"} onClick={() => request(paused ? "resume_game" : "pause_game").catch((e) => useGameStore.getState().toast(e?.message || "Could not pause", "bad"))}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}</button>}
@@ -411,12 +421,12 @@ export default function GameTable() {
 
       {guide && <CardGuide types={game.cardTypes} registry={registry} onClose={() => setGuide(false)} />}
       {paused && (
-        <div className="fixed inset-0 z-[95] grid place-items-center bg-black/70 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[85] grid place-items-center bg-black/70 backdrop-blur-sm">
           <div className="anim-pop mx-4 rounded-3xl border-4 border-[#2a1a0e] bg-[#fff3c4] p-6 text-center text-[#2a1a0e] shadow-2xl">
             <Pause className="mx-auto h-12 w-12" />
             <h2 className="mt-2 text-3xl font-black">PAUSED</h2>
             <p className="mt-1 text-sm font-bold">{paused.byName} paused the game.</p>
-            <PauseClock at={paused.autoAt} />
+            <button className="btn btn-pink mt-3 w-full" onClick={() => useGameStore.getState().setChatOpen(true)}>Open chat</button>
             {isHostNow
               ? <button className="btn btn-primary mt-4 w-full" onClick={() => request("resume_game").catch(() => {})}><Play className="mr-1 inline h-4 w-4" /> Resume</button>
               : <p className="mt-3 text-xs font-semibold opacity-70">Waiting for the host to resume…</p>}

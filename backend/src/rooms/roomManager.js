@@ -264,7 +264,44 @@ class RoomManager {
     if (player.sockets.size === 0) this.markDisconnected(room, player);
   }
 
+  // ------------------------------------------------------------------ chat & voice
+  sendChat(room, playerId, d) {
+    const p = this.requirePlayer(room, playerId);
+    const text = String((d && d.text) || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200);
+    if (!text) throw new AppError('BAD_PAYLOAD', 'Type a message first.');
+    room.chatHits = room.chatHits || new Map();
+    const now = this.now();
+    const recent = (room.chatHits.get(playerId) || []).filter((t) => now - t < 10000);
+    if (recent.length >= 6) throw new AppError('RATE_LIMIT', 'Slow down a little!');
+    recent.push(now); room.chatHits.set(playerId, recent);
+    this.emitRoom(room, 'chat_message', { id: crypto.randomUUID(), playerId, name: p.nickname, avatar: p.avatar, text, at: now });
+  }
+
+  /** Open-mic voice: members join, the server only relays WebRTC handshake messages between them. */
+  voiceJoin(room, playerId) {
+    this.requirePlayer(room, playerId);
+    room.voice = room.voice || new Set();
+    if (room.voice.has(playerId)) return;
+    if (room.voice.size >= 8) throw new AppError('ROOM_FULL', 'Voice chat is full (8 people at most).');
+    const peers = [...room.voice];
+    room.voice.add(playerId);
+    this.emitPlayer(playerId, 'voice_peers', { peers }); // the newcomer calls each existing member
+    this.emitRoom(room, 'voice_roster', { ids: [...room.voice] });
+  }
+  voiceLeave(room, playerId) {
+    if (!room.voice || !room.voice.delete(playerId)) return;
+    this.emitRoom(room, 'voice_roster', { ids: [...room.voice] });
+  }
+  voiceSignal(room, playerId, d) {
+    if (!room.voice || !room.voice.has(playerId)) throw new AppError('ILLEGAL', 'Turn on the mic first.');
+    const to = String((d && d.to) || '');
+    if (!room.voice.has(to) || !d.data || typeof d.data !== 'object') return;
+    if (JSON.stringify(d.data).length > 20000) throw new AppError('BAD_PAYLOAD', 'Signal too large.');
+    this.emitPlayer(to, 'voice_signal', { from: playerId, data: d.data });
+  }
+
   markDisconnected(room, player) {
+    if (room.voice && room.voice.delete(player.id)) this.emitRoom(room, 'voice_roster', { ids: [...room.voice] });
     if (!player.connected) return;
     player.connected = false; player.disconnectedAt = this.now();
     this.repo.updatePlayer(player.id, { connected: false }).catch(() => {});

@@ -284,3 +284,21 @@ test('spectators get the public table (no hand) and cannot act', async () => {
   assert.equal(m.playerList(room).find((p) => p.isBot).botLevel, 'smart');
   clearTimeout(room.timers.tick); clearTimeout(room.timers.bot); clearTimeout(room.timers.botNope);
 });
+
+test('chat: trims text, rate-limits bursts; voice: only members can signal, roster drops leavers', async () => {
+  const m = new RoomManager({ repo: fakeRepo(), config: cfg });
+  const { room, player: host } = await m.createRoom({ nickname: 'Host', avatar: 'cat', maxPlayers: 4, roomName: 'Chat' });
+  const j = await m.joinRoom({ roomCode: room.code, nickname: 'Guest' });
+  const guest = j.player;
+  assert.throws(() => m.sendChat(room, host.id, { text: '   ' }), /Type a message/);
+  for (let i = 0; i < 6; i++) m.sendChat(room, host.id, { text: 'hi ' + i });
+  assert.throws(() => m.sendChat(room, host.id, { text: 'one more' }), /Slow down/);
+  m.sendChat(room, guest.id, { text: 'other player is not limited' });
+  assert.throws(() => m.voiceSignal(room, host.id, { to: guest.id, data: { sdp: {} } }), /Turn on the mic/);
+  m.voiceJoin(room, host.id); m.voiceJoin(room, guest.id);
+  assert.deepEqual([...room.voice].sort(), [host.id, guest.id].sort());
+  m.voiceSignal(room, host.id, { to: guest.id, data: { sdp: { type: 'offer' } } }); // relays silently
+  m.voiceSignal(room, host.id, { to: 'stranger', data: { sdp: {} } }); // not a member: ignored
+  m.voiceLeave(room, guest.id);
+  assert.deepEqual([...room.voice], [host.id]);
+});
